@@ -62,7 +62,7 @@ Migration plan
 | 📦 **Dependency inventory** | Crypto libraries in `requirements.txt`, `package.json`, `go.mod`, `Cargo.toml`, `pom.xml`, … and whether they support PQC |
 | 🧭 **Migration plan** | Findings grouped P1–P4 by risk, each with a concrete replacement and a reference |
 | 📤 **Standard outputs** | Text, JSON, **SARIF** (GitHub Code Scanning), **CycloneDX 1.6 CBOM**, Markdown |
-| 🪶 **Zero dependencies** | Pure Python standard library. Runs anywhere Python 3.9+ runs, including air-gapped networks |
+| 🪶 **Zero dependencies** | Pure Python standard library. Runs anywhere Python 3.10+ runs, including air-gapped networks |
 
 ## Install
 

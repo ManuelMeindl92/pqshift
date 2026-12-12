@@ -9,7 +9,7 @@ description = "Find quantum-vulnerable cryptography (RSA, ECC, DH) in code, conf
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 authors = [{ name = "pqshift contributors" }]
 keywords = [
   "post-quantum", "pqc", "quantum-safe", "cryptography", "crypto-agility", "cbom",
@@ -52,7 +52,7 @@ addopts = "-q"
 
 [tool.ruff]
 line-length = 100
-target-version = "py39"
+target-version = "py310"
 src = ["src"]
 
 [tool.ruff.lint]
