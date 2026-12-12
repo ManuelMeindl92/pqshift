@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+from collections import OrderedDict
+from typing import Callable, Dict, List
+
+from ..models import Finding, ScanResult, Threat
+
+PRIORITY_LABELS = {
+    1: "Now: harvest-now-decrypt-later exposure and already-broken crypto",
+    2: "Next: quantum-vulnerable signatures and keys (deadline 2030-2035)",
+    3: "Later: reduced security margin (Grover) and hygiene",
+    4: "Inventory: libraries and post-quantum algorithms already in use",
+}
+
+DEADLINES = [
+    ("2026", "EU coordinated PQC roadmap: all Member States start transition, inventory first"),
+    ("2030", "EU: high-risk use cases migrated; NIST IR 8547: RSA/ECC-112 deprecated"),
+    ("2035", "NIST IR 8547: RSA, ECDSA, EdDSA, DH, ECDH disallowed entirely"),
+]
+
+
+def plan(result: ScanResult) -> OrderedDict[int, Dict[str, List[Finding]]]:
+    """Group findings by priority, then by algorithm."""
+    out: OrderedDict[int, Dict[str, List[Finding]]] = OrderedDict()
+    for f in sorted(result.findings, key=lambda f: (f.priority, -f.severity.rank)):
+        out.setdefault(f.priority, OrderedDict()).setdefault(f.algorithm, []).append(f)
+    return out
+
+
+def verdict(result: ScanResult) -> str:
+    vulnerable = [f for f in result.findings if f.threat in (Threat.SHOR, Threat.CLASSICAL)]
+    pqc = [f for f in result.findings if f.threat == Threat.NONE and f.rule_id == "PQS901"]
+    if not vulnerable:
+        return "No quantum-vulnerable cryptography detected."
+    if pqc:
+        return "Migration in progress: post-quantum algorithms found alongside vulnerable ones."
+    return "Not quantum-ready: no post-quantum algorithms found."
+
+
+def get_reporter(fmt: str) -> Callable[[ScanResult], str]:
+    from . import cbom, json_report, markdown, sarif, text
+
+    return {
+        "text": text.render,
+        "json": json_report.render,
+        "sarif": sarif.render,
+        "cbom": cbom.render,
+        "markdown": markdown.render,
+    }[fmt]
+
+
+FORMATS = ("text", "json", "sarif", "cbom", "markdown")

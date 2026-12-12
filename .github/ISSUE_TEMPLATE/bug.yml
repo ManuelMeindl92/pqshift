@@ -1,0 +1,9 @@
+name: Bug report
+description: Crash, wrong output, or other bug
+labels: ["bug"]
+body:
+  - type: input
+    attributes: {label: pqshift version, placeholder: pqshift --version}
+  - type: textarea
+    attributes: {label: Command and output, render: text}
+    validations: {required: true}

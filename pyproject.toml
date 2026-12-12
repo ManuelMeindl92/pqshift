@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.20"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pqshift"
+version = "0.1.0"
+description = "Find quantum-vulnerable cryptography (RSA, ECC, DH) in code, configs, certificates and keys, and get a prioritized migration plan to post-quantum crypto. SARIF + CycloneDX CBOM output."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "pqshift contributors" }]
+keywords = [
+  "post-quantum", "pqc", "quantum-safe", "cryptography", "crypto-agility", "cbom",
+  "cyclonedx", "sarif", "security-scanner", "ml-kem", "ml-dsa", "kyber", "dilithium",
+  "sast", "devsecops",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: System Administrators",
+  "Intended Audience :: Information Technology",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Security",
+  "Topic :: Security :: Cryptography",
+  "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "ruff>=0.5"]
+
+[project.urls]
+Homepage = "https://github.com/ManuelMeindl92/pqshift"
+Documentation = "https://github.com/ManuelMeindl92/pqshift#readme"
+Issues = "https://github.com/ManuelMeindl92/pqshift/issues"
+Changelog = "https://github.com/ManuelMeindl92/pqshift/blob/main/CHANGELOG.md"
+
+[project.scripts]
+pqshift = "pqshift.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pqshift"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["UP006", "UP007", "UP035", "UP045", "B008"]

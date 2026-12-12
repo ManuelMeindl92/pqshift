@@ -1,0 +1,12 @@
+name: New detection request
+description: A library, language or config format pqshift should understand.
+labels: ["rules", "good first issue"]
+body:
+  - type: input
+    attributes: {label: Language / library / format}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: Example usage, description: The API call that creates or uses the vulnerable crypto, render: text}
+    validations: {required: true}
+  - type: input
+    attributes: {label: Link to library docs}

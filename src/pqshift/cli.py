@@ -1,0 +1,156 @@
+"""Command-line interface.
+
+    pqshift scan [PATH ...] [--format text|json|sarif|cbom|markdown] [-o FILE]
+    pqshift tls HOST[:PORT] ...
+    pqshift rules
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+from typing import Optional, Sequence
+
+from . import __version__
+from .engine import ScanOptions, scan
+from .models import ScanResult, Severity
+from .reporters import FORMATS, get_reporter
+from .rules import RULES_BY_ID, all_rule_ids, describe
+
+EXIT_OK, EXIT_FINDINGS, EXIT_ERROR = 0, 1, 2
+
+
+def _common_output(p: argparse.ArgumentParser) -> None:
+    p.add_argument("-f", "--format", choices=FORMATS, default="text")
+    p.add_argument("-o", "--output", help="write the report to FILE instead of stdout")
+    p.add_argument("--fail-on", default="high", metavar="SEVERITY",
+                   help="exit 1 if a finding at or above SEVERITY exists "
+                        "(critical|high|medium|low|never; default: high)")
+    p.add_argument("--min-severity", default="info", metavar="SEVERITY",
+                   help="hide findings below SEVERITY (default: info)")
+    p.add_argument("--disable", action="append", default=[], metavar="RULE",
+                   help="disable a rule id, e.g. --disable PQS501 (repeatable)")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="pqshift",
+        description="Find quantum-vulnerable cryptography and plan the migration to "
+                    "post-quantum algorithms.",
+    )
+    parser.add_argument("--version", action="version", version=f"pqshift {__version__}")
+    sub = parser.add_subparsers(dest="command")
+
+    s = sub.add_parser("scan", help="scan source code, configs, certificates and keys")
+    s.add_argument("paths", nargs="*", default=["."])
+    s.add_argument("-e", "--exclude", action="append", default=[], metavar="GLOB",
+                   help="exclude paths matching GLOB (repeatable)")
+    s.add_argument("--include-vendored", action="store_true",
+                   help="also scan node_modules, vendor, .venv, ...")
+    s.add_argument("-v", "--verbose", action="store_true", help="print parse errors")
+    _common_output(s)
+
+    t = sub.add_parser("tls", help="inspect live TLS endpoints (protocol + certificate)")
+    t.add_argument("targets", nargs="+", metavar="HOST[:PORT]")
+    t.add_argument("--timeout", type=float, default=8.0)
+    _common_output(t)
+
+    r = sub.add_parser("rules", help="list all detection rules")
+    r.add_argument("rule", nargs="?", help="show details for one rule id")
+    return parser
+
+
+def _emit(text: str, output: Optional[str]) -> None:
+    if output:
+        Path(output).write_text(text, encoding="utf-8")
+        print(f"pqshift: report written to {output}", file=sys.stderr)
+    else:
+        sys.stdout.write(text)
+
+
+def _exit_code(result: ScanResult, fail_on: str) -> int:
+    if fail_on == "never":
+        return EXIT_OK
+    threshold = Severity.parse(fail_on)
+    worst = result.max_severity()
+    return EXIT_FINDINGS if worst is not None and worst.rank >= threshold.rank else EXIT_OK
+
+
+def _cmd_rules(rule: Optional[str]) -> int:
+    if rule:
+        rid = rule.upper()
+        if rid not in all_rule_ids():
+            print(f"unknown rule {rule}", file=sys.stderr)
+            return EXIT_ERROR
+        title, sev, remediation = describe(rid)
+        print(f"{rid}  [{sev.value}]  {title}\n\n{remediation}")
+        r = RULES_BY_ID.get(rid)
+        if r:
+            print(f"\nAlgorithm: {r.algorithm}   Threat: {r.threat.value}")
+            if r.replacement:
+                print(f"Replacement: {r.replacement}")
+            for ref in r.references:
+                print(f"  - {ref}")
+        return EXIT_OK
+    for rid in all_rule_ids():
+        title, sev, _ = describe(rid)
+        print(f"{rid}  {sev.value:8}  {title}")
+    return EXIT_OK
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return EXIT_OK
+    if args.command == "rules":
+        return _cmd_rules(args.rule)
+
+    try:
+        min_sev = Severity.parse(args.min_severity)
+        if args.fail_on != "never":
+            Severity.parse(args.fail_on)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    if args.command == "scan":
+        missing = [p for p in args.paths if not Path(p).exists()]
+        if missing:
+            print(f"pqshift: path not found: {', '.join(missing)}", file=sys.stderr)
+            return EXIT_ERROR
+        result = scan(args.paths, ScanOptions(exclude=args.exclude,
+                                              include_vendored=args.include_vendored,
+                                              min_severity=min_sev,
+                                              disabled_rules=[d.upper() for d in args.disable]))
+        if args.verbose:
+            for err in result.errors:
+                print(f"pqshift: {err}", file=sys.stderr)
+    else:
+        from .scanners.tls import scan_tls
+
+        start = time.monotonic()
+        result = ScanResult(targets=args.targets, tool_version=__version__)
+        for target in args.targets:
+            try:
+                found = scan_tls(target, args.timeout)
+            except (OSError, ValueError) as exc:
+                result.errors.append(f"{target}: {exc}")
+                print(f"pqshift: {target}: {exc}", file=sys.stderr)
+                continue
+            result.files_scanned += 1
+            result.findings += [f for f in found
+                                if f.severity.rank >= min_sev.rank
+                                and f.rule_id not in [d.upper() for d in args.disable]]
+        result.duration_ms = int((time.monotonic() - start) * 1000)
+        if result.errors and not result.files_scanned:
+            return EXIT_ERROR
+
+    _emit(get_reporter(args.format)(result), args.output)
+    return _exit_code(result, args.fail_on)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

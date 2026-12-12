@@ -1,0 +1,100 @@
+name: "pqshift: Post-Quantum Crypto Scanner"
+description: "Find quantum-vulnerable cryptography (RSA, ECC, DH) and upload results to GitHub Code Scanning, plus a CycloneDX CBOM."
+author: "pqshift contributors"
+branding:
+  icon: "shield"
+  color: "purple"
+
+inputs:
+  path:
+    description: "Paths to scan (space separated)."
+    default: "."
+  fail-on:
+    description: "Fail the job at or above this severity: critical, high, medium, low, never."
+    default: "never"
+  exclude:
+    description: "Glob patterns to exclude (space separated)."
+    default: ""
+  upload-sarif:
+    description: "Upload findings to GitHub Code Scanning (needs security-events: write)."
+    default: "true"
+  cbom:
+    description: "Write a CycloneDX 1.6 CBOM to this file and upload it as an artifact. Empty to skip."
+    default: "cbom.json"
+  version:
+    description: "pqshift version to install (default: the action's own checkout)."
+    default: ""
+
+outputs:
+  readiness-score:
+    description: "Quantum readiness score 0-100."
+    value: ${{ steps.scan.outputs.score }}
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install pqshift
+      shell: bash
+      env:
+        PQSHIFT_VERSION: ${{ inputs.version }}
+      run: |
+        if [ -n "$PQSHIFT_VERSION" ]; then
+          python -m pip install --quiet "pqshift==$PQSHIFT_VERSION"
+        else
+          python -m pip install --quiet "$GITHUB_ACTION_PATH"
+        fi
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        IN_PATH: ${{ inputs.path }}
+        IN_FAIL_ON: ${{ inputs.fail-on }}
+        IN_EXCLUDE: ${{ inputs.exclude }}
+        IN_CBOM: ${{ inputs.cbom }}
+      run: |
+        excludes=()
+        for e in $IN_EXCLUDE; do excludes+=(--exclude "$e"); done
+        # shellcheck disable=SC2086
+        pqshift scan $IN_PATH "${excludes[@]}" -f sarif -o pqshift.sarif --fail-on never
+        # shellcheck disable=SC2086
+        pqshift scan $IN_PATH "${excludes[@]}" -f json -o pqshift.json --fail-on never
+        if [ -n "$IN_CBOM" ]; then
+          # shellcheck disable=SC2086
+          pqshift scan $IN_PATH "${excludes[@]}" -f cbom -o "$IN_CBOM" --fail-on never
+        fi
+        # shellcheck disable=SC2086
+        pqshift scan $IN_PATH "${excludes[@]}" -f markdown --fail-on never >> "$GITHUB_STEP_SUMMARY"
+        score=$(python -c "import json;print(json.load(open('pqshift.json'))['summary']['readiness_score'])")
+        echo "score=$score" >> "$GITHUB_OUTPUT"
+
+    - name: Upload SARIF
+      if: ${{ inputs.upload-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: pqshift.sarif
+        category: pqshift
+
+    - name: Upload CBOM
+      if: ${{ inputs.cbom != '' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: pqshift-cbom
+        path: ${{ inputs.cbom }}
+
+    - name: Enforce threshold
+      if: ${{ inputs.fail-on != 'never' }}
+      shell: bash
+      env:
+        IN_PATH: ${{ inputs.path }}
+        IN_FAIL_ON: ${{ inputs.fail-on }}
+        IN_EXCLUDE: ${{ inputs.exclude }}
+      run: |
+        excludes=()
+        for e in $IN_EXCLUDE; do excludes+=(--exclude "$e"); done
+        # shellcheck disable=SC2086
+        pqshift scan $IN_PATH "${excludes[@]}" --fail-on "$IN_FAIL_ON" > /dev/null
