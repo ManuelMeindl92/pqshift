@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from typing import Dict, List
 
@@ -53,7 +52,7 @@ def render(result: ScanResult) -> str:
         msg = f.message
         if f.replacement:
             msg += f" Suggested replacement: {f.replacement}."
-        fp = hashlib.sha256(f"{f.rule_id}|{f.file}|{f.snippet}".encode()).hexdigest()[:32]
+        fp = f.fingerprint
         region = {"startLine": max(f.line, 1)}
         if f.column:
             region["startColumn"] = f.column

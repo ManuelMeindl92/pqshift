@@ -15,6 +15,9 @@ inputs:
   exclude:
     description: "Glob patterns to exclude (space separated)."
     default: ""
+  baseline:
+    description: "Baseline file from `pqshift scan . --write-baseline FILE`. Only findings not in it are reported."
+    default: ""
   upload-sarif:
     description: "Upload findings to GitHub Code Scanning (needs security-events: write)."
     default: "true"
@@ -56,9 +59,11 @@ runs:
         IN_FAIL_ON: ${{ inputs.fail-on }}
         IN_EXCLUDE: ${{ inputs.exclude }}
         IN_CBOM: ${{ inputs.cbom }}
+        IN_BASELINE: ${{ inputs.baseline }}
       run: |
         excludes=()
         for e in $IN_EXCLUDE; do excludes+=(--exclude "$e"); done
+        if [ -n "$IN_BASELINE" ]; then excludes+=(--baseline "$IN_BASELINE"); fi
         # shellcheck disable=SC2086
         pqshift scan $IN_PATH "${excludes[@]}" -f sarif -o pqshift.sarif --fail-on never
         # shellcheck disable=SC2086
@@ -93,8 +98,10 @@ runs:
         IN_PATH: ${{ inputs.path }}
         IN_FAIL_ON: ${{ inputs.fail-on }}
         IN_EXCLUDE: ${{ inputs.exclude }}
+        IN_BASELINE: ${{ inputs.baseline }}
       run: |
         excludes=()
         for e in $IN_EXCLUDE; do excludes+=(--exclude "$e"); done
+        if [ -n "$IN_BASELINE" ]; then excludes+=(--baseline "$IN_BASELINE"); fi
         # shellcheck disable=SC2086
         pqshift scan $IN_PATH "${excludes[@]}" --fail-on "$IN_FAIL_ON" > /dev/null

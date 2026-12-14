@@ -95,10 +95,38 @@ test material that pqshift does not yet recognise as such (a `caddytest/` folder
 [#1](https://github.com/ManuelMeindl92/pqshift/issues/1) and
 [#2](https://github.com/ManuelMeindl92/pqshift/issues/2).
 
+## Update: pqshift 0.2.0
+
+We fixed #1 and #2 and went further:
+
+- **More test code recognised:** folders such as `caddytest/`, cram tests, Rust
+  `#[cfg(test)]` modules and `#[test]` functions, benchmarks, and example keys inside
+  documentation.
+- **Python is now parsed with the standard `ast` module.** Import aliases are resolved, so
+  `pyrsa.encrypt(...)` in python-jose and `dh.DHParameterNumbers(...)` in Twisted's SSH
+  transport are found. Neither was caught by the text patterns. Mentions in docstrings no
+  longer count: Twisted's `L{x25519.X25519PrivateKey}` in a docstring was a critical
+  finding before.
+- **Hybrids are recognised.** x/crypto's `ssh/mldsa.go` uses Ed25519 as the classical half
+  of an ML-DSA + Ed25519 hybrid. That is the migration done right, so it is now MEDIUM with
+  an explanation instead of HIGH.
+
+Re-measured on the same corpus with the released 0.1.1 and with 0.2.0, production
+findings rated critical went from 90 to 63, and high from 456 to 384. The AST pass added 17
+real findings in production Python code.
+
+We then drew a fresh random sample of 40 critical/high production findings and used a
+stricter test: a finding only counts as correct if it is real cryptography **and** in
+production code. 38 of 40 passed. The two misses were PyCryptodome's `pct-speedtest.py`,
+a benchmark script that is now recognised, and a certificate in urllib3's `dummyserver/`
+test helper. Three of the 38 are MD5 used as a checksum (MinIO ETags, Ansible file
+comparison, Twisted maildir names): real MD5, but not a security problem. pqshift cannot
+see intent, so those need a human decision.
+
 ## Limits
 
-- Detection is pattern-based. It finds direct API use; crypto reached through wrappers or
-  dynamic dispatch can be missed.
+- Python is analysed structurally; other languages are pattern-based. Both find direct API
+  use; crypto reached through your own wrappers or dynamic dispatch can be missed.
 - Minified JavaScript bundles are skipped on purpose, which is why openpgp.js, a library
   full of RSA and ECC, shows no findings.
 - We could not evaluate live TLS endpoints for this post, because the test environment

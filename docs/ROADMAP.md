@@ -3,8 +3,8 @@
 Ideas are tracked as GitHub issues; this is the big picture. Contributions welcome on any item.
 
 ## 0.2: precision
-- [ ] Python AST mode (resolve `from cryptography... import rsa as r`, key sizes from arguments)
-- [ ] Baseline file: only report *new* findings in pull requests
+- [x] Python AST mode: import aliases resolved (0.2.0). Next: key sizes from arguments
+- [x] Baseline file: only report *new* findings in pull requests (0.2.0)
 - [ ] `.pqshift.toml` configuration (excludes, disabled rules, severity overrides)
 - [ ] Lockfile parsing (`package-lock.json`, `poetry.lock`, `go.sum`, `Cargo.lock`) with versions
 

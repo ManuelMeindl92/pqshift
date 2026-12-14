@@ -50,6 +50,9 @@ def render(result: ScanResult, color: bool = False) -> str:
     out.append("  " + "  ".join(f"{k}: {v}" for k, v in counts.items()))
     out.append(f"  Quantum readiness score: {c(BOLD, f'{score}/100')}")
     out.append(f"  {verdict(result)}")
+    if result.baselined:
+        out.append(c(DIM, f"  {result.baselined} known finding(s) hidden by the baseline; "
+                          "the score counts only new ones."))
     out.append("")
     out.append(c(BOLD, "Migration plan"))
     for prio, groups in plan(result).items():

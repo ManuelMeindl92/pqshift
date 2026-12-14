@@ -38,14 +38,18 @@ pqshift scan .
 
 We ran pqshift on 34 widely used open-source projects (Django, requests, paramiko, certbot,
 golang.org/x/crypto, Caddy, MinIO, rustls, Tomcat and more) plus Ubuntu's default server
-configs, and checked the findings by hand: 39 of 40 sampled critical/high findings were
-correct. Results and what we fixed: [docs/blog/2026-12-scanning-34-open-source-projects.md](docs/blog/2026-12-scanning-34-open-source-projects.md).
+configs, and checked random samples of 40 critical/high findings by hand. With v0.2.0, 38 of 40
+were real cryptography in production code; the two misses were a benchmark script and a test
+server's certificate. Results and what we fixed: [docs/blog/2026-12-scanning-34-open-source-projects.md](docs/blog/2026-12-scanning-34-open-source-projects.md).
 
 ## Features
 
 | | |
 |---|---|
 | 🔍 **Polyglot source scanning** | Python, Java/Kotlin, Go, JavaScript/TypeScript, C/C++, C#/.NET, Rust, PHP, Ruby, Swift |
+| 🐍 **Python AST analysis** | Python files are parsed with the standard `ast` module: import aliases are resolved (`from Crypto.PublicKey import RSA as R; R.generate()`), docstrings and comments are ignored, `usedforsecurity=False` is understood |
+| 📉 **Baseline mode** | Accept today's findings once, then fail pull requests only on *new* quantum-vulnerable crypto |
+| 🧪 **Knows test code** | Test folders, fixtures, docs, benchmarks and Rust `#[cfg(test)]` modules are capped at LOW, so production findings stand out |
 | 📜 **Certificates & keys** | PEM, DER, PKCS#8, OpenSSH, `authorized_keys`. Key type, size, curve, signature hash and expiry, parsed by a built-in ASN.1 reader |
 | ⚙️ **TLS & SSH configs** | nginx, Apache, HAProxy, OpenSSL, sshd, plus TLS settings in Go/Node/Python/Java/.NET code. Flags legacy TLS, weak ciphers and *missing hybrid PQ key exchange* |
 | 🌐 **Live endpoints** | `pqshift tls example.com` checks the negotiated protocol and the server certificate |
@@ -69,6 +73,8 @@ pqshift scan . -f sarif -o pqshift.sarif        # for GitHub Code Scanning / IDE
 pqshift scan . -f cbom  -o cbom.json            # CycloneDX 1.6 CBOM
 pqshift scan . -f markdown >> $GITHUB_STEP_SUMMARY
 pqshift scan . --no-tests --fail-on critical    # production code only
+pqshift scan . --write-baseline .pqshift-baseline.json   # accept today's findings
+pqshift scan . --baseline .pqshift-baseline.json         # report only new ones
 pqshift tls api.example.com mail.example.com:465
 pqshift rules            # list all rules
 pqshift rules PQS301     # explain one rule
@@ -81,6 +87,20 @@ Suppress a finding inline with a `pqshift: ignore` comment on the same line:
 ```python
 digest = hashlib.md5(data).hexdigest()  # pqshift: ignore (cache key, not security)
 ```
+
+### Baseline: only new findings
+
+Most codebases start with hundreds of findings that nobody can fix in one sprint. Record them
+once and commit the file:
+
+```bash
+pqshift scan . --write-baseline .pqshift-baseline.json
+```
+
+From then on, `pqshift scan . --baseline .pqshift-baseline.json` reports and fails only on
+findings that are not in the baseline. Findings are matched by rule, file and code line, so
+moving code up or down does not make them "new". Run both commands from the same directory,
+because file paths are stored relative to the scanned path.
 
 ### GitHub Action
 
@@ -96,9 +116,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ManuelMeindl92/pqshift@v0.1.0
+      - uses: ManuelMeindl92/pqshift@v0.2.0
         with:
           fail-on: critical      # optional; default "never"
+          baseline: .pqshift-baseline.json   # optional; fail only on new findings
 ```
 
 Findings appear as Code Scanning alerts, the migration plan is written to the job summary,
@@ -108,7 +129,7 @@ and the CBOM is attached as a build artifact.
 
 ```yaml
 - repo: https://github.com/ManuelMeindl92/pqshift
-  rev: v0.1.0
+  rev: v0.2.0
   hooks:
     - id: pqshift
 ```
@@ -134,9 +155,11 @@ appliances. It gets you a credible inventory and plan in minutes.
 
 ## Limitations (honest ones)
 
-* Source detection is pattern-based. It will miss crypto reached through dynamic dispatch
-  or wrappers, and it can flag code that is never executed. Precision improves with every
-  rule contribution.
+* Python is analysed structurally (AST); other languages are pattern-based. Both miss
+  crypto reached through dynamic dispatch or your own wrappers, and both can flag code that is
+  never executed. Precision improves with every rule contribution.
+* pqshift cannot tell why MD5 or SHA-1 is used. Checksums and cache keys are flagged like
+  password hashing; mark them with `usedforsecurity=False` or `pqshift: ignore`.
 * `pqshift tls` cannot yet tell whether a server *offers* X25519MLKEM768: Python's `ssl`
   module cannot send that ClientHello. This is on the [roadmap](docs/ROADMAP.md).
 * A clean scan means "no known patterns found", not "certified quantum-safe".

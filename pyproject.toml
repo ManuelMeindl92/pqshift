@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pqshift"
-version = "0.1.1"
+version = "0.2.0"
 description = "Find quantum-vulnerable cryptography (RSA, ECC, DH) in code, configs, certificates and keys, and get a prioritized migration plan to post-quantum crypto. SARIF + CycloneDX CBOM output."
 readme = "README.md"
 license = "Apache-2.0"

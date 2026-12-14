@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 from dataclasses import asdict, dataclass, field
 from enum import Enum
@@ -84,6 +85,12 @@ class Finding:
     confidence: str = "high"
 
     @property
+    def fingerprint(self) -> str:
+        """Stable id for baselines and SARIF: rule + file + normalised line, no line number."""
+        norm = " ".join(self.snippet.split())
+        return hashlib.sha256(f"{self.rule_id}|{self.file}|{norm}".encode()).hexdigest()[:32]
+
+    @property
     def quantum_safe(self) -> bool:
         return self.threat == Threat.NONE
 
@@ -121,6 +128,7 @@ class ScanResult:
     errors: List[str] = field(default_factory=list)
     duration_ms: int = 0
     tool_version: str = ""
+    baselined: int = 0  # findings hidden because they are in the baseline
 
     def sorted_findings(self) -> List[Finding]:
         return sorted(

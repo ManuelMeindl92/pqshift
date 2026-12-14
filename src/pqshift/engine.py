@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import List, Sequence
 
 from . import __version__
-from .models import Finding, ScanResult, Severity
+from .models import Finding, ScanResult, Severity, Threat
 from .rules import CODE, CONFIG
+from .rust_tests import in_ranges, rust_test_ranges
 from .scanners.config import scan_config
 from .scanners.deps import is_manifest, scan_deps
 from .scanners.keys import is_key_candidate, scan_keys
@@ -24,12 +25,26 @@ CONFIG_NAMES = ("nginx", "apache", "httpd", "haproxy", "openssl", "ssh_config", 
 # Test code and fixtures legitimately contain throwaway keys and every algorithm
 # under the sun. Real-world scans showed ~60% of findings there, drowning the
 # production findings, so they are tagged and capped at LOW severity.
+_TEST_DIR = (
+    r"tests?|testdata|testing|test-?fixtures?|fixtures?|__tests__|__mocks__|spec|specs|"
+    r"selftest|e2e|examples?|samples?|benches|benchmarks?|"
+    # test helpers and data: testutil, test_utils, test-data, testvectors, ...
+    r"tests?[-_]?(?:utils?|helpers?|support|data|resources|vectors|certs|keys|files)|"
+    # folders ending in "test(s)": caddytest, integration_tests, go-tests. The
+    # lookbehinds skip ordinary words: latest, contest, attest, protest, greatest.
+    r"[a-z0-9_-]*(?<!la)(?<!con)(?<!at)(?<!pro)(?<!de)(?<!grea)(?<!fas)(?<!shor)(?<!smar)"
+    r"(?<!lar)(?<!wes)(?<!ear)tests?"
+)
+_TEST_FILE = (
+    r"tests?\.rs|test_[^/]+\.py|[^/]+_test\.(?:go|py)|[^/]+Tests?\.(?:java|kt|cs)|"
+    r"[^/]+\.(?:test|spec)\.[cm]?[jt]sx?|conftest\.py|[^/]+\.t|"
+    # documentation: keys and snippets there are examples
+    r"[^/]+\.(?:md|rst|adoc)|"
+    # benchmark scripts
+    r"[^/]*(?:speedtest|benchmark)[^/]*"
+)
 TEST_PATH_RE = re.compile(
-    r"(^|/)(tests?|testdata|testing|test-?fixtures?|fixtures?|__tests__|__mocks__|spec|specs|"
-    r"selftest|e2e|examples?|samples?)(/|$)"
-    r"|(^|/)(tests?\.rs|test_[^/]+\.py|[^/]+_test\.(go|py)|[^/]+Tests?\.(java|kt|cs)|[^/]+\.(test|spec)\."
-    r"[cm]?[jt]sx?|conftest\.py)$",
-    re.IGNORECASE,
+    rf"(?:^|/)(?:{_TEST_DIR})(?:/|$)|(?:^|/)(?:{_TEST_FILE})$", re.IGNORECASE
 )
 
 
@@ -43,8 +58,33 @@ def _mark_test(f: Finding) -> Finding:
         f.details["original_severity"] = f.severity.value
         f.severity = Severity.LOW
     if f.rule_id == "PQS611":
-        f.message = "Private key in test fixtures. Fine for tests, but never reuse it."
+        f.message = ("Private key in test fixtures or documentation. Fine as an example, "
+                     "but never reuse it.")
     return f
+
+
+# Files dedicated to a post-quantum or hybrid scheme, e.g. x/crypto's ssh/mldsa.go,
+# paramiko's kex_mlkem.py or PyCryptodome's Hybrid.py. Checking the file name is
+# deliberately narrow: files that merely list many algorithms are not matched.
+HYBRID_FILE_RE = re.compile(
+    r"(?:^|/)[^/]*(?:hybrid|composite|ml-?kem|ml-?dsa|slh-?dsa|kyber|dilithium|sphincs)[^/]*$",
+    re.IGNORECASE,
+)
+
+
+def _mark_hybrid(findings: List[Finding], display: str) -> None:
+    """Classical algorithms inside a hybrid implementation (X25519 + ML-KEM,
+    Ed25519 + ML-DSA) are the recommended migration path, not a gap. Keep them
+    visible, but cap them at MEDIUM and say why."""
+    if not HYBRID_FILE_RE.search(display) or not any(f.rule_id == "PQS901" for f in findings):
+        return
+    for f in findings:
+        if f.threat == Threat.SHOR and f.severity.rank > Severity.MEDIUM.rank:
+            f.details["context"] = "hybrid"
+            f.details["original_severity"] = f.severity.value
+            f.severity = Severity.MEDIUM
+            f.message += (" This file implements a post-quantum hybrid, so this is probably its "
+                          "classical half. Check that it is never used alone.")
 
 
 @dataclass
@@ -63,9 +103,24 @@ def _looks_like_config(path: Path) -> bool:
             or path.suffix.lower() in (".cnf", ".conf", ".cfg", ""))
 
 
+# pqshift's own reports and baselines quote the flagged code lines. Scanning them
+# again (e.g. a committed baseline, or the GitHub Action's report files) would
+# report every finding a second time.
+OWN_OUTPUT_RE = re.compile(
+    r'"format":\s*"pqshift-baseline/|"(?:tool|driver)":\s*\{\s*"name":\s*"pqshift"'
+    r'|"tools":\s*\{\s*"components":\s*\[\s*\{[^{}]*"name":\s*"pqshift"'
+)
+
+
+def is_own_output(path: Path, text: str) -> bool:
+    return path.suffix.lower() in (".json", ".sarif") and bool(OWN_OUTPUT_RE.search(text[:4096]))
+
+
 def scan_file(path: Path, display: str) -> List[Finding]:
     text = read_text(path)
     findings: List[Finding] = []
+    if text and is_own_output(path, text):
+        return findings
     if is_key_candidate(path) or (text and ("-----BEGIN " in text or "ssh-" in text)):
         raw = b"" if text else read_bytes(path)
         findings += scan_keys(path, display, text, raw)
@@ -76,6 +131,12 @@ def scan_file(path: Path, display: str) -> List[Finding]:
         findings += scan_config(path, display, text)
     if is_manifest(path):
         findings += scan_deps(path, display, text)
+    _mark_hybrid(findings, display)
+    if findings and path.suffix.lower() == ".rs":
+        ranges = rust_test_ranges(text)
+        for f in findings:
+            if in_ranges(f.line, ranges):
+                f.details["context"] = "test"
     return findings
 
 
@@ -96,7 +157,9 @@ def scan(paths: Sequence[str], options: ScanOptions = ScanOptions()) -> ScanResu
             result.errors.append(f"{display}: {exc.__class__.__name__}: {exc}")
             continue
         for f in found:
-            if in_tests:
+            if in_tests or f.details.get("context") == "test":
+                if not options.include_tests:
+                    continue
                 _mark_test(f)
             key = (f.rule_id, f.file, f.line, f.algorithm)
             if key in seen or f.rule_id in options.disabled_rules:

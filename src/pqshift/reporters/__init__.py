@@ -34,6 +34,9 @@ def verdict(result: ScanResult) -> str:
                   if f.threat in (Threat.SHOR, Threat.CLASSICAL) and f.severity != Severity.INFO]
     pqc = [f for f in result.findings if f.threat == Threat.NONE and f.rule_id == "PQS901"]
     if not vulnerable:
+        if result.baselined:
+            return (f"No new quantum-vulnerable cryptography since the baseline "
+                    f"({result.baselined} known finding(s) hidden).")
         return "No quantum-vulnerable cryptography detected."
     if pqc:
         return "Migration in progress: post-quantum algorithms found alongside vulnerable ones."

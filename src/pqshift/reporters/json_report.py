@@ -16,6 +16,7 @@ def render(result: ScanResult) -> str:
             "counts": result.counts(),
             "readiness_score": result.readiness_score(),
             "verdict": verdict(result),
+            "baselined": result.baselined,
         },
         "findings": [f.to_dict() for f in result.sorted_findings()],
         "errors": result.errors,

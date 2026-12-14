@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0
+
+* **Baseline mode.** `--write-baseline FILE` records today's findings; `--baseline FILE`
+  reports and fails only on new ones. Matching ignores line numbers, so moved code stays
+  known. Also available as the `baseline` input of the GitHub Action.
+* **Python AST analysis** with the standard `ast` module: import aliases are resolved
+  (`RSA as R; R.generate()`), matches in docstrings and trailing comments are dropped, and
+  `usedforsecurity=False` is understood, including when passed through `**kwargs`. Files that
+  do not parse fall back to the pattern rules.
+* **More test code recognised:** folders ending in `test`/`tests` (`caddytest/`,
+  `integration_tests/`), `testutil/`, `testdata/`-style names, cram tests (`*.t`), Rust
+  `#[cfg(test)]` modules and `#[test]` functions, benchmarks (`benches/`, `#[cfg(bench)]`,
+  `*speedtest*`), and keys or snippets inside Markdown/reStructuredText docs. (#1, #2)
+* **Hybrid awareness:** classical algorithms inside files dedicated to a post-quantum hybrid
+  (`kex_mlkem.py`, `ssh/mldsa.go`, `Hybrid.py`) are capped at MEDIUM with an explanation.
+* Go's `crypto/mlkem` and `crypto/mldsa` packages are detected as post-quantum.
+* On the 34-project evaluation corpus: production findings rated critical went from 90 to 63
+  and high from 456 to 384; 17 additional real findings in production Python code.
+* SARIF `partialFingerprints` now normalise whitespace inside the code line.
+* pqshift no longer scans its own reports and baselines (`.json`/`.sarif`). Before, the
+  GitHub Action's job summary could count findings twice.
+
 ## 0.1.1
 
 Precision fixes from a real-world evaluation on 35 popular open-source projects

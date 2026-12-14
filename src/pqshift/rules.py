@@ -456,6 +456,8 @@ RULES: List[Rule] = [
             r"\bKyber(?:512|768|1024)?\b|\bDilithium[235]?\b|\bFalcon[-_]?(?:512|1024)\b",
             r"\bX25519(?:MLKEM|Kyber)768\b|\bmlkem768x25519\b|\bsntrup761x25519\b",
             r"\bliboqs\b|\boqs\.(?:KeyEncapsulation|Signature)\b",
+            # Go standard library: crypto/mlkem (Go 1.24+), crypto/mldsa
+            r"\"crypto/ml(?:kem|dsa)\"|\bml(?:kem|dsa)\.[A-Z]\w*",
         ],
         remediation="No action needed. Prefer hybrid modes until your ecosystem is fully PQC.",
         references=[FIPS_203, FIPS_204, FIPS_205],

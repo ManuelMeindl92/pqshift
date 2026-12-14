@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import List
 
 from ..models import Finding
-from ..rules import RULES, Rule
+from ..rules import RULES, RULES_BY_ID, Rule
+from . import pyast
 
 IGNORE_MARKER = "pqshift: ignore"
 SPECIAL_NAMES = {"Dockerfile": ".conf", ".env": ".env"}
@@ -26,6 +27,58 @@ def _extension(path: Path) -> str:
 def applicable_rules(path: Path) -> List[Rule]:
     ext = _extension(path)
     return [r for r in RULES if ext in r.extensions]
+
+
+def _finding(rule: Rule, display: str, line: int, column: int, snippet: str) -> Finding:
+    return Finding(
+        rule_id=rule.id,
+        title=rule.title,
+        severity=rule.severity,
+        threat=rule.threat,
+        primitive=rule.primitive,
+        algorithm=rule.algorithm,
+        file=display,
+        line=line,
+        column=column,
+        snippet=snippet.strip()[:200],
+        message=rule.message,
+        remediation=rule.remediation,
+        replacement=rule.replacement,
+        references=list(rule.references),
+    )
+
+
+def _apply_python_ast(findings: List[Finding], display: str, text: str,
+                      lowered: str) -> List[Finding]:
+    """Refine pattern findings for a .py file with what the AST knows."""
+    if not findings and not any(r in lowered for r in pyast.ROOTS):
+        return findings
+    facts = pyast.analyse(text, lowered, need_comments=bool(findings))
+    if facts is None:
+        return findings  # unparsable: keep the pattern results
+    kept = []
+    for f in findings:
+        if f.line in facts.string_only_lines or f.line in facts.non_security_lines:
+            continue
+        comment = facts.comment_cols.get(f.line)
+        if comment is not None and f.column - 1 >= comment:
+            continue
+        kept.append(f)
+    have = {(f.line, f.rule_id) for f in kept}
+    lines = None
+    for line, col, rid in facts.hits:
+        if (line, rid) in have or rid not in RULES_BY_ID:
+            continue
+        have.add((line, rid))
+        if lines is None:
+            lines = text.split("\n")
+        src = lines[line - 1] if 0 < line <= len(lines) else ""
+        if IGNORE_MARKER in src:
+            continue
+        f = _finding(RULES_BY_ID[rid], display, line, col, src)
+        f.details["analysis"] = "ast"
+        kept.append(f)
+    return kept
 
 
 def scan_source(path: Path, display: str, text: str) -> List[Finding]:
@@ -56,23 +109,9 @@ def scan_source(path: Path, display: str, text: str) -> List[Finding]:
             stripped = line.lstrip()
             if stripped.startswith(COMMENT_PREFIXES) or stripped == "*":
                 continue  # comments mention algorithms without using them
-            findings.append(
-                Finding(
-                    rule_id=rule.id,
-                    title=rule.title,
-                    severity=rule.severity,
-                    threat=rule.threat,
-                    primitive=rule.primitive,
-                    algorithm=rule.algorithm,
-                    file=display,
-                    line=idx + 1,
-                    column=m.start() - line_starts[idx] + 1,
-                    snippet=stripped.strip()[:200],
-                    message=rule.message,
-                    remediation=rule.remediation,
-                    replacement=rule.replacement,
-                    references=list(rule.references),
-                )
-            )
+            findings.append(_finding(rule, display, idx + 1, m.start() - line_starts[idx] + 1,
+                                     stripped))
+    if _extension(path) in (".py",):
+        findings = _apply_python_ast(findings, display, text, lowered)
     findings.sort(key=lambda f: (f.line, f.rule_id))
     return findings

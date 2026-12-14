@@ -30,6 +30,11 @@ def render(result: ScanResult, max_rows: int = 50) -> str:
         f"| {c['critical']} | {c['high']} | {c['medium']} | {c['low']} | {c['info']} "
         f"| {result.files_scanned} |",
         "",
+    ]
+    if result.baselined:
+        out += [f"_{result.baselined} known finding(s) hidden by the baseline; "
+                "only new findings are counted._", ""]
+    out += [
         "### Migration plan",
         "",
     ]

@@ -1,6 +1,8 @@
 """Command-line interface.
 
     pqshift scan [PATH ...] [--format text|json|sarif|cbom|markdown] [-o FILE]
+    pqshift scan . --write-baseline .pqshift-baseline.json
+    pqshift scan . --baseline .pqshift-baseline.json
     pqshift tls HOST[:PORT] ...
     pqshift rules
 """
@@ -13,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Optional, Sequence
 
-from . import __version__
+from . import __version__, baseline
 from .engine import ScanOptions, scan
 from .models import ScanResult, Severity
 from .reporters import FORMATS, get_reporter
@@ -52,6 +54,11 @@ def build_parser() -> argparse.ArgumentParser:
                         "reported, capped at severity LOW)")
     s.add_argument("--include-vendored", action="store_true",
                    help="also scan node_modules, vendor, .venv, ...")
+    s.add_argument("--baseline", metavar="FILE",
+                   help="hide findings already listed in this baseline file and report "
+                        "only new ones")
+    s.add_argument("--write-baseline", metavar="FILE",
+                   help="save all current findings to FILE as the accepted baseline, then exit")
     s.add_argument("-v", "--verbose", action="store_true", help="print parse errors")
     _common_output(s)
 
@@ -132,6 +139,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.verbose:
             for err in result.errors:
                 print(f"pqshift: {err}", file=sys.stderr)
+        if args.write_baseline:
+            n = baseline.write(result, args.write_baseline)
+            print(f"pqshift: wrote {n} findings to baseline {args.write_baseline}. Commit it, "
+                  f"then scan with --baseline {args.write_baseline} to see only new findings.",
+                  file=sys.stderr)
+            return EXIT_OK
+        if args.baseline:
+            try:
+                baseline.apply(result, baseline.load(args.baseline))
+            except ValueError as exc:
+                print(f"pqshift: {exc}", file=sys.stderr)
+                return EXIT_ERROR
     else:
         from .scanners.tls import scan_tls
 
