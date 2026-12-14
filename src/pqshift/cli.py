@@ -49,7 +49,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("paths", nargs="*", default=["."])
     s.add_argument("-e", "--exclude", action="append", default=[], metavar="GLOB",
                    help="exclude paths matching GLOB (repeatable)")
-    s.add_argument("--no-tests", action="store_true",
+    s.add_argument("--no-config", action="store_true", help="ignore .pqshift.toml")
+    tests = s.add_mutually_exclusive_group()
+    tests.add_argument("--include-tests", dest="no_tests", action="store_false",
+                       help="include test code even if disabled in .pqshift.toml")
+    tests.add_argument("--no-tests", action="store_true",
                    help="skip test code and fixtures entirely (by default they are "
                         "reported, capped at severity LOW)")
     s.add_argument("--include-vendored", action="store_true",
@@ -61,6 +65,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="save all current findings to FILE as the accepted baseline, then exit")
     s.add_argument("-v", "--verbose", action="store_true", help="print parse errors")
     _common_output(s)
+    # Distinguish omitted options from explicit CLI values, including --fail-on high.
+    s.set_defaults(fail_on=None, disable=None, exclude=None, no_tests=None)
 
     t = sub.add_parser("tls", help="inspect live TLS endpoints (protocol + certificate)")
     t.add_argument("targets", nargs="+", metavar="HOST[:PORT]")
@@ -70,6 +76,44 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("rules", help="list all detection rules")
     r.add_argument("rule", nargs="?", help="show details for one rule id")
     return parser
+
+
+def _scan_defaults(args: argparse.Namespace) -> dict:
+    # Never apply one project's policy to unrelated scan targets.
+    if args.no_config or len(args.paths) != 1:
+        return {}
+    root = Path(args.paths[0])
+    path = (root.parent if root.is_file() else root) / ".pqshift.toml"
+    if not path.is_file():
+        return {}
+    try:
+        import tomllib
+    except ImportError:
+        print(f"pqshift: warning: ignoring {path} (requires Python 3.11+)", file=sys.stderr)
+        return {}
+
+    try:
+        with path.open("rb") as stream:
+            settings = tomllib.load(stream).get("pqshift", {})
+        if not isinstance(settings, dict):
+            raise ValueError("expected a [pqshift] table")
+        for key, value in settings.items():
+            if key in ("exclude", "disable"):
+                if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                    raise ValueError(f"{key} must be an array of strings")
+            elif key == "no-tests":
+                if not isinstance(value, bool):
+                    raise ValueError("no-tests must be a boolean")
+            elif key == "fail-on":
+                if not isinstance(value, str):
+                    raise ValueError("fail-on must be a string")
+                if value != "never":
+                    Severity.parse(value)
+            else:
+                raise ValueError(f"unknown setting {key!r}")
+        return settings
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{path}: {exc}") from exc
 
 
 def _emit(text: str, output: Optional[str]) -> None:
@@ -118,6 +162,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return EXIT_OK
     if args.command == "rules":
         return _cmd_rules(args.rule)
+
+    if args.command == "scan":
+        try:
+            settings = _scan_defaults(args)
+        except ValueError as exc:
+            print(f"pqshift: {exc}", file=sys.stderr)
+            return EXIT_ERROR
+        if args.fail_on is None:
+            args.fail_on = settings.get("fail-on", "high")
+        if args.no_tests is None:
+            args.no_tests = settings.get("no-tests", False)
+        if args.exclude is None:
+            args.exclude = settings.get("exclude", [])
+        if args.disable is None:
+            args.disable = settings.get("disable", [])
 
     try:
         min_sev = Severity.parse(args.min_severity)
