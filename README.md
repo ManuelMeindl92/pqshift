@@ -42,7 +42,7 @@ configs, and checked random samples of 40 critical/high findings by hand. With v
 were real cryptography in production code; the two misses were a benchmark script and a test
 server's certificate. Results and what we fixed: [docs/blog/2026-12-scanning-34-open-source-projects.md](docs/blog/2026-12-scanning-34-open-source-projects.md).
 
-For v0.3.0 we tried to break it. A labelled corpus of 245 crypto API calls in 12 languages
+For v0.3.0 we tried to break it. A labelled corpus of 245 crypto API calls in all 10 languages
 ([`tests/recall_cases.py`](tests/recall_cases.py)) is now part of the test suite: pqshift
 finds all 216 real uses and flags none of the 29 look-alikes (v0.2.0 found 73%). Hostile
 files (FIFOs, `/dev/zero` links, megabyte-long lines, unterminated PEM blocks) and over
@@ -59,7 +59,7 @@ from the scanned repo cannot inject terminal escapes or Markdown into reports. O
 | 🐍 **Python AST analysis** | Python files are parsed with the standard `ast` module: import aliases are resolved (`from Crypto.PublicKey import RSA as R; R.generate()`), docstrings and comments are ignored, `usedforsecurity=False` is understood |
 | 📉 **Baseline mode** | Accept today's findings once, then fail pull requests only on *new* quantum-vulnerable crypto |
 | 🧪 **Knows test code** | Test folders, fixtures, docs, demos, benchmarks, fuzzers and Rust `#[cfg(test)]` modules are capped at LOW, so production findings stand out |
-| 🛡️ **Safe on untrusted repos** | Fuzzed and stress-tested: special files, huge or malformed input and injection attempts in file names cannot hang a scan or tamper with its report |
+| 🛡️ **Safe on untrusted repos** | Never runs code, reads only regular files inside the scanned folder, survives fuzzed and malformed input, and escapes file names and code before they reach a terminal or report |
 | 📜 **Certificates & keys** | PEM, DER, PKCS#8, OpenSSH, `authorized_keys`. Key type, size, curve, signature hash and expiry, parsed by a built-in ASN.1 reader |
 | ⚙️ **TLS & SSH configs** | nginx, Apache, HAProxy, OpenSSL, sshd, plus TLS settings in Go/Node/Python/Java/.NET code. Flags legacy TLS, weak ciphers and *missing hybrid PQ key exchange* |
 | 🌐 **Live endpoints** | `pqshift tls example.com` checks the negotiated protocol and the server certificate |

@@ -7,9 +7,9 @@ corpus of crypto API calls. It found gaps in coverage and several ways to hang o
 scan. All are fixed here. The test suite grew from 94 to 116 tests to keep them fixed.
 
 **Finds more.** A new test corpus (`tests/recall_cases.py`) holds 245 one-line cases from
-the APIs people actually call, in 12 languages: 216 that must be reported and 29 look-alikes
-that must not. 0.2.0 found 158 of the 216 (73%); 0.3.0 finds all of them and flags none of
-the look-alikes. New coverage includes:
+the APIs people actually call, in all 10 supported languages: 216 that must be reported and
+29 look-alikes that must not. 0.2.0 found 158 of the 216 (73%); 0.3.0 finds all of them and
+flags none of the look-alikes. New coverage includes:
 
 * Java JCA `KeyFactory`/`KeyPairGenerator.getInstance("RSA" | "EC" | "Ed25519")`,
   BouncyCastle and Nimbus signers, Guava and Commons Codec MD5/SHA-1 helpers.
