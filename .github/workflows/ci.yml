@@ -16,9 +16,9 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        # macOS omitted: pure-Python package, and GitHub's macOS runner queue
+        # regularly cancels jobs, which turned the README badge red.
         include:
-          - os: macos-latest
-            python: "3.13"
           - os: windows-latest
             python: "3.13"
     steps:
