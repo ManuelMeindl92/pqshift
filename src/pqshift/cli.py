@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -58,6 +59,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "reported, capped at severity LOW)")
     s.add_argument("--include-vendored", action="store_true",
                    help="also scan node_modules, vendor, .venv, ...")
+    s.add_argument("--follow-symlinks", action="store_true",
+                   help="also scan files behind symbolic links that point outside the scanned "
+                        "folder, e.g. /etc/ssl/certs. Off by default, so a link in an untrusted "
+                        "repository cannot make pqshift read other files on the machine")
     s.add_argument("--baseline", metavar="FILE",
                    help="hide findings already listed in this baseline file and report "
                         "only new ones")
@@ -84,6 +89,10 @@ def _scan_defaults(args: argparse.Namespace) -> dict:
         return {}
     root = Path(args.paths[0])
     path = (root.parent if root.is_file() else root) / ".pqshift.toml"
+    # Do not let a checkout redirect automatic config reads outside the scan root.
+    if path.is_symlink():
+        print(f"pqshift: warning: ignoring symbolic link {path}", file=sys.stderr)
+        return {}
     if not path.is_file():
         return {}
     try:
@@ -116,12 +125,36 @@ def _scan_defaults(args: argparse.Namespace) -> dict:
         raise ValueError(f"{path}: {exc}") from exc
 
 
-def _emit(text: str, output: Optional[str]) -> None:
+def _emit(text: str, output: Optional[str]) -> bool:
     if output:
-        Path(output).write_text(text, encoding="utf-8")
+        try:
+            Path(output).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            print(f"pqshift: cannot write report to {output}: {exc.strerror or exc}",
+                  file=sys.stderr)
+            return False
         print(f"pqshift: report written to {output}", file=sys.stderr)
     else:
         sys.stdout.write(text)
+        sys.stdout.flush()
+    return True
+
+
+def _setup_stdout() -> None:
+    """Reports contain non-ASCII (arrows, emoji in Markdown). On Windows a redirected
+    stdout defaults to cp1252 and would crash, so write UTF-8 when not on a console
+    and never fail on an unencodable character."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            if stream is sys.stdout and not stream.isatty():
+                reconfigure(encoding="utf-8", errors="backslashreplace")
+            else:
+                reconfigure(errors="backslashreplace")
+        except (ValueError, OSError):
+            pass
 
 
 def _exit_code(result: ScanResult, fail_on: str) -> int:
@@ -155,6 +188,23 @@ def _cmd_rules(rule: Optional[str]) -> int:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    _setup_stdout()
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:
+        print("pqshift: interrupted", file=sys.stderr)
+        return 130
+    except BrokenPipeError:
+        # Output piped into e.g. `head`: stop quietly, like other CLI tools.
+        try:
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, sys.stdout.fileno())
+        except (OSError, ValueError):
+            pass
+        return EXIT_OK
+
+
+def _main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command is None:
@@ -192,12 +242,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return EXIT_ERROR
         result = scan(args.paths, ScanOptions(exclude=args.exclude,
                                               include_vendored=args.include_vendored,
+                                              follow_symlinks=args.follow_symlinks,
                                               include_tests=not args.no_tests,
                                               min_severity=min_sev,
                                               disabled_rules=[d.upper() for d in args.disable]))
         if args.verbose:
             for err in result.errors:
                 print(f"pqshift: {err}", file=sys.stderr)
+        links = result.symlinks_skipped
+        if links:
+            print(f"pqshift: skipped {links} symbolic link(s) pointing outside the scanned "
+                  "folder; use --follow-symlinks to scan them", file=sys.stderr)
+        if result.files_scanned == 0:
+            print("pqshift: warning: no files were scanned (check the path and --exclude)",
+                  file=sys.stderr)
         if args.write_baseline:
             n = baseline.write(result, args.write_baseline)
             print(f"pqshift: wrote {n} findings to baseline {args.write_baseline}. Commit it, "
@@ -230,7 +288,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if result.errors and not result.files_scanned:
             return EXIT_ERROR
 
-    _emit(get_reporter(args.format)(result), args.output)
+    if not _emit(get_reporter(args.format)(result), args.output):
+        return EXIT_ERROR
     return _exit_code(result, args.fail_on)
 
 

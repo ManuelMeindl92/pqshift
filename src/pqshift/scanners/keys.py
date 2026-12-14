@@ -11,6 +11,7 @@ from typing import List
 from .. import asn1
 from ..asn1 import CertInfo, DERError, KeyInfo
 from ..models import Finding, Primitive, Severity, Threat
+from ..textutil import LineIndex
 from . import make_finding
 
 DER_EXTENSIONS = {".der", ".cer", ".crt"}
@@ -146,13 +147,15 @@ def scan_keys(path: Path, display: str, text: str, raw: bytes) -> List[Finding]:
                 continue  # unsupported or corrupt block: skip, never crash
         findings = _collapse_trust_bundle(findings, display)
     if text:
+        index = LineIndex(text)
         for m in SSH_PUB_RE.finditer(text):
             try:
                 key = asn1.parse_ssh_public_blob(base64.b64decode(m.group(2)))
             except (DERError, ValueError):
                 continue
-            line = text.count("\n", 0, m.start()) + 1
-            findings.extend(_key_finding(key, display, line, False))
+            if key.algorithm != asn1.SSH_KEY_TYPES.get(m.group(1), m.group(1)):
+                continue  # the blob disagrees with the type in front of it: not a real key
+            findings.extend(_key_finding(key, display, index.line(m.start()), False))
     elif raw and path.suffix.lower() in DER_EXTENSIONS and raw[:1] == b"\x30":
         try:
             findings.extend(_cert_findings(asn1.parse_certificate(raw), display, 0))

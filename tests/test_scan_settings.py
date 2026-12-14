@@ -71,12 +71,14 @@ def test_invalid_settings(tmp_path, text, capsys):
 def test_independent_roots_do_not_share_configuration(tmp_path, capsys):
     other = tmp_path / "other"
     other.mkdir()
+    (other / "app.py").write_text("pass\n")
     (tmp_path / ".pqshift.toml").write_text("[")
     assert main(["scan", str(tmp_path), str(other)]) == 0
     assert not capsys.readouterr().err
 
 
 def test_no_tomllib_warns_only_for_existing_config(tmp_path, capsys, monkeypatch):
+    (tmp_path / "app.py").write_text("pass\n")
     monkeypatch.setitem(sys.modules, "tomllib", None)
     scan = ["scan", str(tmp_path), "-f", "json"]
     assert main(scan) == 0
@@ -87,3 +89,17 @@ def test_no_tomllib_warns_only_for_existing_config(tmp_path, capsys, monkeypatch
     captured = capsys.readouterr()
     assert "warning" in captured.err and ".pqshift.toml" in captured.err
     assert json.loads(captured.out)["findings"]
+
+
+def test_config_symlink_is_not_loaded(tmp_path, capsys):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "app.py").write_text("pass\n")
+    target = tmp_path / "external.toml"
+    target.write_text("[")
+    try:
+        (root / ".pqshift.toml").symlink_to(target)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    assert main(["scan", str(root)]) == 0
+    assert "ignoring symbolic link" in capsys.readouterr().err

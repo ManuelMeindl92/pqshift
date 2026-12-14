@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import List
 
 from ..models import ScanResult, Severity
+from ..textutil import md_cell
 from ..urls import HOMEPAGE
 from . import DEADLINES, PRIORITY_LABELS, plan, verdict
 
@@ -45,15 +46,16 @@ def render(result: ScanResult, max_rows: int = 50) -> str:
             repl = next((f.replacement for f in items if f.replacement), "")
             files = len({f.file for f in items})
             tail = f" → {repl}" if repl else ""
-            out.append(f"- `{alg}`: {len(items)} occurrence(s) in {files} file(s){tail}")
+            out.append(f"- {md_cell(alg)}: {len(items)} occurrence(s) in {files} file(s){tail}")
         out.append("")
     rows = [f for f in result.sorted_findings() if f.severity != Severity.INFO]
     if rows:
         out += ["### Findings", "", "| | Rule | Location | Algorithm | Issue |",
                 "|---|---|---|---|---|"]
         for f in rows[:max_rows]:
-            loc = f"`{f.file}:{f.line}`" if f.line else f"`{f.file}`"
-            out.append(f"| {ICON[f.severity]} | {f.rule_id} | {loc} | {f.algorithm} | {f.title} |")
+            loc = md_cell(f"{f.file}:{f.line}" if f.line else f.file)
+            out.append(f"| {ICON[f.severity]} | {f.rule_id} | {loc} | {md_cell(f.algorithm)} "
+                       f"| {f.title} |")
         if len(rows) > max_rows:
             out.append(f"\n_{len(rows) - max_rows} more finding(s) omitted._")
         out.append("")

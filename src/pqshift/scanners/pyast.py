@@ -104,6 +104,9 @@ for _pkg in ("Crypto", "Cryptodome"):
 HASHLIB_NEW = {"md5": "PQS401", "sha1": "PQS402", "sha-1": "PQS402"}
 HASH_RULES = {"PQS401", "PQS402"}
 
+# Larger files are almost always generated; their AST would need hundreds of MB.
+MAX_AST_CHARS = 500_000
+
 # Cheap prefilter: skip parsing files that import none of these.
 ROOTS = ("hashlib", "cryptography", "crypto", "paramiko", "nacl", "rsa", "ecdsa")
 

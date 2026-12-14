@@ -289,6 +289,8 @@ SSH_KEY_TYPES = {
 def parse_ssh_public_blob(blob: bytes) -> KeyInfo:
     ktype, pos = _ssh_string(blob, 0)
     kt = ktype.decode("ascii", "replace")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9@.+-]{2,63}", kt):
+        raise DERError("not an SSH key type")  # zero-filled or corrupt blob
     info = KeyInfo(SSH_KEY_TYPES.get(kt, kt))
     if kt == "ssh-rsa":
         _e, pos = _ssh_string(blob, pos)
@@ -314,19 +316,53 @@ def parse_openssh_private(raw: bytes) -> KeyInfo:
     return parse_ssh_public_blob(pub)
 
 
-PEM_RE = re.compile(
-    r"-----BEGIN ([A-Z0-9 ]+)-----\s*(.*?)\s*-----END \1-----", re.DOTALL
-)
+PEM_BEGIN_RE = re.compile(r"-----BEGIN ([A-Z0-9 ]{1,64})-----")
+PEM_END_RE = re.compile(r"-----END ([A-Z0-9 ]{1,64})-----")
+MAX_PEM_BLOCKS = 5000
 
 
 def iter_pem_blocks(text: str) -> Iterator[Tuple[str, bytes, int]]:
-    """Yield (label, der_bytes, line_number) for each PEM block in ``text``."""
-    for m in PEM_RE.finditer(text):
+    """Yield (label, der_bytes, line_number) for each PEM block in ``text``.
+
+    Linear time: BEGIN and END markers are indexed once, and each BEGIN is paired
+    with the next END of the same label (a lazy ``BEGIN(.*?)END`` regex is
+    quadratic when markers are unbalanced).
+    """
+    from bisect import bisect_right
+
+    from .textutil import LineIndex
+
+    ends: Dict[str, List[Tuple[int, int]]] = {}
+    for m in PEM_END_RE.finditer(text):
+        ends.setdefault(m.group(1), []).append((m.start(), m.end()))
+    if not ends:
+        return
+    index = LineIndex(text)
+    begins = list(PEM_BEGIN_RE.finditer(text))
+    pos, emitted = 0, 0
+    for k, m in enumerate(begins):
+        if m.start() < pos:
+            continue  # inside the previous block
+        next_begin = begins[k + 1].start() if k + 1 < len(begins) else len(text)
+        label = m.group(1)
+        candidates = ends.get(label)
+        if not candidates:
+            continue
+        i = bisect_right(candidates, (m.end(), -1))
+        if i == len(candidates):
+            continue
+        end_start, end_end = candidates[i]
+        if end_start > next_begin:
+            continue  # unterminated block: never swallow the next one
+        pos = end_end
         body = "".join(
-            ln for ln in m.group(2).splitlines() if ":" not in ln  # skip Proc-Type headers
+            ln for ln in text[m.end():end_start].splitlines() if ":" not in ln  # skip headers
         )
         try:
             der = base64.b64decode(body, validate=False)
         except (ValueError, TypeError):
             continue
-        yield m.group(1), der, text.count("\n", 0, m.start()) + 1
+        yield label, der, index.line(m.start())
+        emitted += 1
+        if emitted >= MAX_PEM_BLOCKS:
+            return

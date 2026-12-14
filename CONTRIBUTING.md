@@ -14,11 +14,15 @@ pytest && ruff check .
 
 ## Adding a detection (the most valuable contribution)
 
-1. Find the matching rule in [`src/pqshift/rules.py`](src/pqshift/rules.py), e.g. `PQS301` for
-   ECDH, and add a regex to its `patterns`. Match the **API call**, not the word: prefer
-   `\bcreateECDH\s*\(` over `ECDH`.
-2. Add a positive case to `CASES` in [`tests/test_source.py`](tests/test_source.py). If the
-   pattern could over-match, add a negative case to `test_no_false_positive`.
+1. Add the line of code that should be found to [`tests/recall_cases.py`](tests/recall_cases.py),
+   with its algorithm family. Add a look-alike that must *not* be found with `None`.
+   `pytest tests/test_recall.py` now fails and shows the missed line.
+2. Find the matching rule in [`src/pqshift/rules.py`](src/pqshift/rules.py), e.g. `PQS301` for
+   ECDH, and add a regex to its `patterns`. Every match must contain one of the rule's
+   lowercase `hints`; add one if needed, or the pattern never runs. Match the **API call**, not the word: prefer
+   `\bcreateECDH\s*\(` over `ECDH`. Avoid nested or adjacent unbounded repeats such as
+   `(\s*\w+)*` or `\s+.*`; [`tests/test_robustness.py`](tests/test_robustness.py) has
+   examples of input that makes such patterns slow.
 3. Run `python scripts/gen_rules_doc.py` to refresh `docs/RULES.md`.
 4. Open a PR. Mention the library and link to its docs.
 

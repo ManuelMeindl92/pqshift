@@ -1,5 +1,76 @@
 # Changelog
 
+## 0.3.0
+
+A stress test of 0.2.0 against hostile files, fuzzed keys, large repositories and a labelled
+corpus of crypto API calls. It found gaps in coverage and several ways to hang or crash a
+scan. All are fixed here. The test suite grew from 94 to 116 tests to keep them fixed.
+
+**Finds more.** A new test corpus (`tests/recall_cases.py`) holds 245 one-line cases from
+the APIs people actually call, in all 10 supported languages: 216 that must be reported and
+29 look-alikes that must not. 0.2.0 found 158 of the 216 (73%); 0.3.0 finds all of them and
+flags none of the look-alikes. New coverage includes:
+
+* Java JCA `KeyFactory`/`KeyPairGenerator.getInstance("RSA" | "EC" | "Ed25519")`,
+  BouncyCastle and Nimbus signers, Guava and Commons Codec MD5/SHA-1 helpers.
+* OpenSSL 3 `EVP_PKEY_CTX_*` key generation, `EVP_des_*`/`EVP_rc4`, mbedTLS and wolfSSL.
+* Rust `rsa`, `ring` and `openssl` crates; .NET `MD5.HashData`/`SHA1.HashData`; Apple
+  CommonCrypto and CryptoKit; PHP `openssl_sign` and `hash('md5')`; Ruby `OpenSSL::PKey`;
+  CryptoJS ciphers and ECB mode; Node `generateKeyPair('dsa' | 'dh' | 'x25519')`.
+* JWT algorithm enums in jjwt, Nimbus, golang-jwt, jsonwebtoken (Rust) and .NET
+  `SecurityAlgorithms`.
+* Legacy TLS set in code: OpenSSL `SSL_CTX_set_min_proto_version`, `TLSv1_method()`, Ruby
+  `ssl_version`, PHP `STREAM_CRYPTO_METHOD_*`, Java `setEnabledProtocols`, Spring
+  `enabled-protocols`; TLS group lists in Python `set_ecdh_curve`, OpenSSL
+  `SSL_CTX_set1_groups_list` and Java `jdk.tls.namedGroups`.
+
+On the 34-project evaluation corpus this adds 206 production findings, all of them real.
+Six false positives are gone: definitions such as `def md5(...)` or `class MD5` are no
+longer reported as uses, and a Rust parser that compares PEM marker strings is no longer
+reported as a stored private key. `EVP_PKEY_derive` is no longer reported as ECDH, because
+OpenSSL also uses it for HKDF.
+
+**Hostile input can no longer hang or crash a scan.** In 0.2.0:
+
+* A FIFO, or a symlink to `/dev/zero`, blocked the scan forever. Only regular files are read
+  now, and every read is capped at the file size limit.
+* Long lines of spaces after `ssl_ciphers`, a repeated Go `CurvePreferences` block, and a PEM
+  `BEGIN` line without an `END` each took over 60 seconds. Line numbers were computed in
+  quadratic time. All 14 hostile test files now finish in under a second.
+* A generated file with 126,000 MD5 calls used 650 MB of memory. Each rule now reports at most
+  200 hits per file (the last one says there are more), and Python files over 500 KB skip the
+  AST pass.
+* Over 25,000 mutated certificates and keys produce no exception. A search of all 926 patterns
+  for catastrophic backtracking found none.
+* A corrupt `ssh-rsa AAAA...` line produced a finding with an empty algorithm name; the key
+  type inside the blob must now match the type in front of it.
+
+**Safe to show untrusted code.** File names, code snippets and config values come from the
+scanned repository and are now neutralised before they reach a report: terminal escape
+sequences, Unicode bidi overrides ("Trojan Source") and Markdown/HTML in the Markdown report
+(which the GitHub Action writes to the job summary).
+
+**Changed default: symbolic links that leave the scanned folder are not followed.** 0.2.0
+followed them, so a link in an untrusted repository (a pull request scanned in CI) could make
+it read files elsewhere on the machine. pqshift now says how many links it skipped, and
+`--follow-symlinks` scans them, for example in `/etc/ssl/certs`. ripgrep and Semgrep use the
+same default. Links within the folder are always skipped, because the file they point to is
+scanned anyway; 0.2.0 reported it twice.
+
+**Other fixes**
+
+* UTF-16 files with a byte-order mark (common for Windows-edited C# and PowerShell) were
+  skipped as binary; they are decoded now. A UTF-8 BOM is stripped.
+* `-o` into a missing folder printed a traceback; it is now a one-line error with exit code 2.
+* Markdown output redirected to a file on Windows crashed with `UnicodeEncodeError`.
+* Piping into `head` printed a `BrokenPipeError`; Ctrl-C printed a traceback.
+* A scan that finds no files now warns instead of reporting a clean result.
+* `demos/`, `fuzz/`, `benches/` and `.pod`/`.adoc` documentation count as test or example
+  context.
+
+**Speed:** OpenSSL 3.0 (4,633 files) scans in 9 seconds, Kubernetes 1.32 (8,100 files) in 7
+seconds and the BouncyCastle sources (2,538 files) in 3 seconds, each under 45 MB of memory.
+
 ## 0.2.0
 
 * **Baseline mode.** `--write-baseline FILE` records today's findings; `--baseline FILE`
