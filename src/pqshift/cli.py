@@ -47,6 +47,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("paths", nargs="*", default=["."])
     s.add_argument("-e", "--exclude", action="append", default=[], metavar="GLOB",
                    help="exclude paths matching GLOB (repeatable)")
+    s.add_argument("--no-tests", action="store_true",
+                   help="skip test code and fixtures entirely (by default they are "
+                        "reported, capped at severity LOW)")
     s.add_argument("--include-vendored", action="store_true",
                    help="also scan node_modules, vendor, .venv, ...")
     s.add_argument("-v", "--verbose", action="store_true", help="print parse errors")
@@ -123,6 +126,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return EXIT_ERROR
         result = scan(args.paths, ScanOptions(exclude=args.exclude,
                                               include_vendored=args.include_vendored,
+                                              include_tests=not args.no_tests,
                                               min_severity=min_sev,
                                               disabled_rules=[d.upper() for d in args.disable]))
         if args.verbose:

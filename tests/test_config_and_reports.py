@@ -78,3 +78,27 @@ def test_verdict_ignores_library_inventory(tmp_path):
     res = scan([str(tmp_path)])
     assert res.readiness_score() == 100
     assert verdict(res) == "No quantum-vulnerable cryptography detected."
+
+
+def test_test_paths_are_capped_and_can_be_skipped(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "app_test.go").write_text("k, _ := rsa.GenerateKey(r, 2048)\n")
+    (tmp_path / "main.go").write_text("k, _ := rsa.GenerateKey(r, 2048)\n")
+    res = scan([str(tmp_path)])
+    sev = {f.file: f.severity.value for f in res.findings}
+    assert sev == {"main.go": "high", "tests/app_test.go": "low"}
+    from pqshift.engine import ScanOptions
+    res = scan([str(tmp_path)], ScanOptions(include_tests=False))
+    assert [f.file for f in res.findings] == ["main.go"]
+
+
+def test_usedforsecurity_false_is_respected(tmp_path):
+    (tmp_path / "a.py").write_text(
+        "h = hashlib.md5(b'x', usedforsecurity=False)\nh2 = hashlib.md5(b'x')\n")
+    assert [f.line for f in scan([str(tmp_path)]).findings] == [2]
+
+
+def test_ssh_rule_not_applied_to_code(tmp_path):
+    (tmp_path / "ssh").mkdir()
+    (tmp_path / "ssh" / "kex.py").write_text("kexAlgorithms = _kexAlgorithms.copy()\n")
+    assert scan([str(tmp_path)]).findings == []

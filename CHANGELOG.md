@@ -1,6 +1,19 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.1
+
+Precision fixes from a real-world evaluation on 35 popular open-source projects
+(Django, requests, paramiko, PyJWT, certbot, Twisted, x/crypto, Caddy, MinIO, rustls,
+Tomcat, ssh2, node-forge, ...) and Ubuntu's default server configs.
+
+* Findings in test code, fixtures and examples are tagged `context: test` and capped at
+  severity LOW (they made up ~60% of all findings). `--no-tests` skips them entirely.
+* `usedforsecurity=False` on MD5/SHA-1 calls is respected.
+* SSH config checks no longer run on source code (false positive in Twisted).
+* Documentation lines (`:param`, `@return`, `>>>`) are no longer scanned.
+* Verdict no longer calls a project "not quantum-ready" because of library inventory alone.
+
+## 0.1.0
 
 First public release.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,10 +21,37 @@ CONFIG_NAMES = ("nginx", "apache", "httpd", "haproxy", "openssl", "ssh_config", 
                 "ssl", "tls")
 
 
+# Test code and fixtures legitimately contain throwaway keys and every algorithm
+# under the sun. Real-world scans showed ~60% of findings there, drowning the
+# production findings, so they are tagged and capped at LOW severity.
+TEST_PATH_RE = re.compile(
+    r"(^|/)(tests?|testdata|testing|test-?fixtures?|fixtures?|__tests__|__mocks__|spec|specs|"
+    r"selftest|e2e|examples?|samples?)(/|$)"
+    r"|(^|/)(tests?\.rs|test_[^/]+\.py|[^/]+_test\.(go|py)|[^/]+Tests?\.(java|kt|cs)|[^/]+\.(test|spec)\."
+    r"[cm]?[jt]sx?|conftest\.py)$",
+    re.IGNORECASE,
+)
+
+
+def is_test_path(display: str) -> bool:
+    return bool(TEST_PATH_RE.search(display))
+
+
+def _mark_test(f: Finding) -> Finding:
+    f.details["context"] = "test"
+    if f.severity.rank > Severity.LOW.rank:
+        f.details["original_severity"] = f.severity.value
+        f.severity = Severity.LOW
+    if f.rule_id == "PQS611":
+        f.message = "Private key in test fixtures. Fine for tests, but never reuse it."
+    return f
+
+
 @dataclass
 class ScanOptions:
     exclude: Sequence[str] = ()
     include_vendored: bool = False
+    include_tests: bool = True
     min_severity: Severity = Severity.INFO
     disabled_rules: Sequence[str] = field(default_factory=list)
 
@@ -59,12 +87,17 @@ def scan(paths: Sequence[str], options: ScanOptions = ScanOptions()) -> ScanResu
     for path in iter_files(roots, options.exclude, options.include_vendored):
         result.files_scanned += 1
         display = display_path(path, roots)
+        in_tests = is_test_path(display)
+        if in_tests and not options.include_tests:
+            continue
         try:
             found = scan_file(path, display)
         except Exception as exc:  # never let one odd file kill a CI run
             result.errors.append(f"{display}: {exc.__class__.__name__}: {exc}")
             continue
         for f in found:
+            if in_tests:
+                _mark_test(f)
             key = (f.rule_id, f.file, f.line, f.algorithm)
             if key in seen or f.rule_id in options.disabled_rules:
                 continue

@@ -78,7 +78,7 @@ pqshift scan .                                  # human-readable report
 pqshift scan . -f sarif -o pqshift.sarif        # for GitHub Code Scanning / IDEs
 pqshift scan . -f cbom  -o cbom.json            # CycloneDX 1.6 CBOM
 pqshift scan . -f markdown >> $GITHUB_STEP_SUMMARY
-pqshift scan src/ --exclude "tests/*" --fail-on critical
+pqshift scan . --no-tests --fail-on critical    # production code only
 pqshift tls api.example.com mail.example.com:465
 pqshift rules            # list all rules
 pqshift rules PQS301     # explain one rule

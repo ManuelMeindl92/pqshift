@@ -12,7 +12,11 @@ from ..rules import RULES, Rule
 
 IGNORE_MARKER = "pqshift: ignore"
 SPECIAL_NAMES = {"Dockerfile": ".conf", ".env": ".env"}
-COMMENT_PREFIXES = ("#", "//", "/*", "* ", "--", ";", "<!--")
+COMMENT_PREFIXES = ("#", "//", "/*", "* ", "--", ";", "<!--", ":param", ":var", ":type",
+                    ":return", ":rtype", "@param", "@return", ">>>")
+# Explicit "not for security" markers: honour them for hash rules.
+NON_SECURITY_MARKERS = ("usedforsecurity=False", "usedforsecurity = False")
+HASH_RULES = {"PQS401", "PQS402"}
 
 
 def _extension(path: Path) -> str:
@@ -45,6 +49,8 @@ def scan_source(path: Path, display: str, text: str) -> List[Finding]:
                 continue  # one hit per rule per line
             seen_lines.add(idx)
             line = lines[idx]
+            if rule.id in HASH_RULES and any(mk in line for mk in NON_SECURITY_MARKERS):
+                continue
             if len(line) > 2000 or IGNORE_MARKER in line:
                 continue  # minified bundles / explicit suppression
             stripped = line.lstrip()

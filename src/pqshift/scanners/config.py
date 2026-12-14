@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 from ..models import Finding, Primitive, Threat
+from ..rules import CODE
 from . import make_finding
 
 PQ_GROUP_RE = re.compile(r"mlkem|kyber|sntrup|ML-KEM", re.IGNORECASE)
@@ -37,7 +38,7 @@ CIPHER_LIST_PATTERNS = [
     r"^\s*SSLCipherSuite\s+(.+)$",
     r"^\s*ssl-default-bind-ciphers\s+(.+)$",
 ]
-SSH_KEX_RE = re.compile(r"^\s*KexAlgorithms\s+(.+)$", re.IGNORECASE)
+SSH_KEX_RE = re.compile(r"^\s*KexAlgorithms\s+([^=\s].*)$", re.IGNORECASE)
 SSH_HOSTKEY_RE = re.compile(
     r"^\s*(?:HostKeyAlgorithms|PubkeyAcceptedAlgorithms|PubkeyAcceptedKeyTypes|"
     r"CASignatureAlgorithms)\s+(.+)$", re.IGNORECASE)
@@ -144,7 +145,8 @@ def scan_config(path: Path, display: str, text: str) -> List[Finding]:
     candidates = sorted({text.count("\n", 0, m.start()) for m in GATE.finditer(text)})
     if not candidates:
         return []
-    is_ssh = name.startswith(("sshd_config", "ssh_config")) or "/ssh" in display.lower()
+    is_ssh = (name.startswith(("sshd_config", "ssh_config"))
+              or ("/ssh" in display.lower() and path.suffix.lower() not in CODE))
     checks = CHECKS + ((_ssh,) if is_ssh else ())
     findings: List[Finding] = []
     lines = text.split("\n")
