@@ -42,6 +42,15 @@ configs, and checked random samples of 40 critical/high findings by hand. With v
 were real cryptography in production code; the two misses were a benchmark script and a test
 server's certificate. Results and what we fixed: [docs/blog/2026-12-scanning-34-open-source-projects.md](docs/blog/2026-12-scanning-34-open-source-projects.md).
 
+For v0.3.0 we tried to break it. A labelled corpus of 245 crypto API calls in 12 languages
+([`tests/recall_cases.py`](tests/recall_cases.py)) is now part of the test suite: pqshift
+finds all 216 real uses and flags none of the 29 look-alikes (v0.2.0 found 73%). Hostile
+files (FIFOs, `/dev/zero` links, megabyte-long lines, unterminated PEM blocks) and over
+25,000 fuzzed keys and certificates no longer hang or crash a scan, and file names or code
+from the scanned repo cannot inject terminal escapes or Markdown into reports. OpenSSL
+(4,633 files) scans in 9 seconds and Kubernetes (8,100 files) in 7. Details in the
+[changelog](CHANGELOG.md).
+
 ## Features
 
 | | |
@@ -49,7 +58,8 @@ server's certificate. Results and what we fixed: [docs/blog/2026-12-scanning-34-
 | 🔍 **Polyglot source scanning** | Python, Java/Kotlin, Go, JavaScript/TypeScript, C/C++, C#/.NET, Rust, PHP, Ruby, Swift |
 | 🐍 **Python AST analysis** | Python files are parsed with the standard `ast` module: import aliases are resolved (`from Crypto.PublicKey import RSA as R; R.generate()`), docstrings and comments are ignored, `usedforsecurity=False` is understood |
 | 📉 **Baseline mode** | Accept today's findings once, then fail pull requests only on *new* quantum-vulnerable crypto |
-| 🧪 **Knows test code** | Test folders, fixtures, docs, benchmarks and Rust `#[cfg(test)]` modules are capped at LOW, so production findings stand out |
+| 🧪 **Knows test code** | Test folders, fixtures, docs, demos, benchmarks, fuzzers and Rust `#[cfg(test)]` modules are capped at LOW, so production findings stand out |
+| 🛡️ **Safe on untrusted repos** | Fuzzed and stress-tested: special files, huge or malformed input and injection attempts in file names cannot hang a scan or tamper with its report |
 | 📜 **Certificates & keys** | PEM, DER, PKCS#8, OpenSSH, `authorized_keys`. Key type, size, curve, signature hash and expiry, parsed by a built-in ASN.1 reader |
 | ⚙️ **TLS & SSH configs** | nginx, Apache, HAProxy, OpenSSL, sshd, plus TLS settings in Go/Node/Python/Java/.NET code. Flags legacy TLS, weak ciphers and *missing hybrid PQ key exchange* |
 | 🌐 **Live endpoints** | `pqshift tls example.com` checks the negotiated protocol and the server certificate |
@@ -116,7 +126,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ManuelMeindl92/pqshift@v0.2.0
+      - uses: ManuelMeindl92/pqshift@v0.3.0
         with:
           fail-on: critical      # optional; default "never"
           baseline: .pqshift-baseline.json   # optional; fail only on new findings
@@ -129,7 +139,7 @@ and the CBOM is attached as a build artifact.
 
 ```yaml
 - repo: https://github.com/ManuelMeindl92/pqshift
-  rev: v0.2.0
+  rev: v0.3.0
   hooks:
     - id: pqshift
 ```
@@ -167,7 +177,8 @@ appliances. It gets you a credible inventory and plan in minutes.
 ## Contributing
 
 Rules are plain data in [`src/pqshift/rules.py`](src/pqshift/rules.py). Adding a detection for
-a new library or language is usually a 5-line pull request with a test. See
+a new library or language is usually a 5-line pull request: add the API call to
+[`tests/recall_cases.py`](tests/recall_cases.py), then a pattern until the test passes. See
 [CONTRIBUTING.md](CONTRIBUTING.md). Issues labelled
 [`good first issue`](https://github.com/ManuelMeindl92/pqshift/labels/good%20first%20issue)
 are a good place to start.

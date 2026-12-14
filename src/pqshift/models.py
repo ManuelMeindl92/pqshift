@@ -8,6 +8,8 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from .textutil import clean
+
 
 class Severity(str, Enum):
     CRITICAL = "critical"
@@ -83,6 +85,17 @@ class Finding:
     references: List[str] = field(default_factory=list)
     details: Dict[str, Any] = field(default_factory=dict)
     confidence: str = "high"
+
+    def __post_init__(self) -> None:
+        # Everything below can come from the scanned files (code lines, file names,
+        # certificate subjects): strip terminal escapes before any reporter sees it.
+        self.file = clean(self.file)
+        self.snippet = clean(self.snippet)
+        self.message = clean(self.message)
+        self.algorithm = clean(self.algorithm)
+        for k, v in self.details.items():
+            if isinstance(v, str):
+                self.details[k] = clean(v)
 
     @property
     def fingerprint(self) -> str:

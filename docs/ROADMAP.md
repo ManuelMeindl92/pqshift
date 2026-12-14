@@ -8,12 +8,17 @@ Ideas are tracked as GitHub issues; this is the big picture. Contributions welco
 - [ ] `.pqshift.toml` configuration (excludes, disabled rules, severity overrides)
 - [ ] Lockfile parsing (`package-lock.json`, `poetry.lock`, `go.sum`, `Cargo.lock`) with versions
 
-## 0.3: network
+## 0.3: hardening and coverage
+- [x] Labelled recall corpus in the test suite; 216 of 216 real API calls found (0.3.0)
+- [x] No hangs or crashes on hostile input: special files, huge lines, fuzzed keys (0.3.0)
+- [x] Reports safe from terminal, bidi and Markdown injection (0.3.0)
+
+## Next: network
 - [ ] Detect whether a TLS server *offers* X25519MLKEM768 (raw ClientHello, no OpenSSL dependency)
 - [ ] SSH endpoint check (`pqshift ssh host`) for KEX and host-key algorithms
 - [ ] Scan a list of hosts / a CIDR from a file
 
-## 0.4: ecosystem
+## Then: ecosystem
 - [ ] Kubernetes secrets and cert-manager `Certificate` resources
 - [ ] Terraform / CloudFormation (ACM, KMS key specs, load-balancer TLS policies)
 - [ ] Java keystores (JKS / PKCS#12) and binaries (OpenSSL symbol imports)

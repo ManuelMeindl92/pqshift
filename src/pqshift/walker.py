@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import stat
 from pathlib import Path
 from typing import Iterable, Iterator, List, Sequence
 
@@ -21,6 +22,14 @@ def _excluded(rel: str, patterns: Sequence[str]) -> bool:
                for p in patterns)
 
 
+def _inside(link: Path, real_root: str) -> bool:
+    target = os.path.realpath(link)
+    try:
+        return os.path.commonpath([target, real_root]) == real_root
+    except ValueError:  # different drives on Windows
+        return False
+
+
 def iter_files(roots: Iterable[str], exclude: Sequence[str] = (),
                include_vendored: bool = False) -> Iterator[Path]:
     skip_dirs = set() if include_vendored else DEFAULT_EXCLUDED_DIRS
@@ -29,6 +38,8 @@ def iter_files(roots: Iterable[str], exclude: Sequence[str] = (),
         if p.is_file():
             yield p
             continue
+        real_root = os.path.realpath(p)
+        # os.walk does not follow directory symlinks, so link loops cannot recurse.
         for dirpath, dirnames, filenames in os.walk(p):
             rel_dir = os.path.relpath(dirpath, p)
             dirnames[:] = sorted(
@@ -39,29 +50,52 @@ def iter_files(roots: Iterable[str], exclude: Sequence[str] = (),
                 rel = os.path.normpath(os.path.join(rel_dir, name))
                 if exclude and _excluded(rel, exclude):
                     continue
-                yield Path(dirpath) / name
+                path = Path(dirpath) / name
+                # A link to a file inside the tree is skipped: the file is scanned where it
+                # lives, so it is not reported twice. Links that leave the tree are followed
+                # (/etc/ssl/certs, nginx sites-enabled); _read_regular refuses FIFOs and
+                # devices behind them.
+                if path.is_symlink() and _inside(path, real_root):
+                    continue
+                yield path
 
 
-def read_text(path: Path) -> str:
-    """Return file text, or '' for binaries / huge files / unreadable files."""
+def _read_regular(path: Path) -> bytes:
+    """Read at most MAX_FILE_BYTES from a regular file. FIFOs, sockets and devices
+    (e.g. a symlink to /dev/zero) would block forever or never end, so they are
+    skipped, and the read is bounded even if the file grows while we read it."""
     try:
-        if path.stat().st_size > MAX_FILE_BYTES:
-            return ""
-        raw = path.read_bytes()
+        st = path.stat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_FILE_BYTES:
+            return b""
+        with open(path, "rb") as fh:
+            data = fh.read(MAX_FILE_BYTES + 1)
     except OSError:
-        return ""
+        return b""
+    return b"" if len(data) > MAX_FILE_BYTES else data
+
+
+def _decode(raw: bytes) -> str:
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):  # UTF-16 with BOM (Windows editors)
+        try:
+            return raw.decode("utf-16")
+        except UnicodeDecodeError:
+            return ""
     if b"\x00" in raw[:8192]:
-        return ""
+        return ""  # binary
+    if raw[:3] == b"\xef\xbb\xbf":
+        raw = raw[3:]
     return raw.decode("utf-8", "replace")
 
 
+def read_text(path: Path) -> str:
+    """Return file text, or '' for binaries / huge / special / unreadable files."""
+    raw = _read_regular(path)
+    return _decode(raw) if raw else ""
+
+
 def read_bytes(path: Path) -> bytes:
-    try:
-        if path.stat().st_size > MAX_FILE_BYTES:
-            return b""
-        return path.read_bytes()
-    except OSError:
-        return b""
+    return _read_regular(path)
 
 
 def display_path(path: Path, roots: List[str]) -> str:

@@ -123,6 +123,28 @@ test helper. Three of the 38 are MD5 used as a checksum (MinIO ETags, Ansible fi
 comparison, Twisted maildir names): real MD5, but not a security problem. pqshift cannot
 see intent, so those need a human decision.
 
+## Update: pqshift 0.3.0
+
+The numbers above measure precision: how many findings are real. For 0.3.0 we measured the
+other side, how much real crypto pqshift misses. We wrote down 216 lines of code that call
+quantum-vulnerable or broken crypto through the APIs developers use (JCA, OpenSSL 3, Go,
+Node, .NET, Rust crates, CryptoKit, PHP, Ruby) plus 29 look-alikes that must not be
+flagged. 0.2.0 found 158 of the 216. 0.3.0 finds all of them, and the corpus is now part of
+the test suite.
+
+On the same 34 projects, that added 206 production findings, and we went through all of
+them. 161 are RS/ES/PS algorithm entries in the JWT libraries themselves (jsonwebtoken,
+Nimbus, golang-jwt, jjwt). The rest include ssh2's RC4 and 3DES ciphers and its X25519 key
+exchange, `RsaKeyPair` in rustls, and `KeyFactory.getInstance("RSA")` in Spring Security.
+Production findings rated high went from 384 to 424. Six old findings were wrong and are
+gone: four were definitions rather than uses (Django's `class MD5` and Ansible's own
+`def md5(...)` and `def sha1(...)` helpers), and two came from a parser in russh that
+compares PEM header strings.
+
+We also tried to break the scanner with FIFOs, symlinks to `/dev/zero`, megabyte-long lines,
+unterminated PEM blocks and over 25,000 fuzzed keys. 0.2.0 hung on several of these; 0.3.0
+finishes each in under a second.
+
 ## Limits
 
 - Python is analysed structurally; other languages are pattern-based. Both find direct API

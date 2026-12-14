@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -72,12 +73,36 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _emit(text: str, output: Optional[str]) -> None:
+def _emit(text: str, output: Optional[str]) -> bool:
     if output:
-        Path(output).write_text(text, encoding="utf-8")
+        try:
+            Path(output).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            print(f"pqshift: cannot write report to {output}: {exc.strerror or exc}",
+                  file=sys.stderr)
+            return False
         print(f"pqshift: report written to {output}", file=sys.stderr)
     else:
         sys.stdout.write(text)
+        sys.stdout.flush()
+    return True
+
+
+def _setup_stdout() -> None:
+    """Reports contain non-ASCII (arrows, emoji in Markdown). On Windows a redirected
+    stdout defaults to cp1252 and would crash, so write UTF-8 when not on a console
+    and never fail on an unencodable character."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            if stream is sys.stdout and not stream.isatty():
+                reconfigure(encoding="utf-8", errors="backslashreplace")
+            else:
+                reconfigure(errors="backslashreplace")
+        except (ValueError, OSError):
+            pass
 
 
 def _exit_code(result: ScanResult, fail_on: str) -> int:
@@ -111,6 +136,23 @@ def _cmd_rules(rule: Optional[str]) -> int:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    _setup_stdout()
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:
+        print("pqshift: interrupted", file=sys.stderr)
+        return 130
+    except BrokenPipeError:
+        # Output piped into e.g. `head`: stop quietly, like other CLI tools.
+        try:
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, sys.stdout.fileno())
+        except (OSError, ValueError):
+            pass
+        return EXIT_OK
+
+
+def _main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command is None:
@@ -139,6 +181,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.verbose:
             for err in result.errors:
                 print(f"pqshift: {err}", file=sys.stderr)
+        if result.files_scanned == 0:
+            print("pqshift: warning: no files were scanned (check the path and --exclude)",
+                  file=sys.stderr)
         if args.write_baseline:
             n = baseline.write(result, args.write_baseline)
             print(f"pqshift: wrote {n} findings to baseline {args.write_baseline}. Commit it, "
@@ -171,7 +216,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if result.errors and not result.files_scanned:
             return EXIT_ERROR
 
-    _emit(get_reporter(args.format)(result), args.output)
+    if not _emit(get_reporter(args.format)(result), args.output):
+        return EXIT_ERROR
     return _exit_code(result, args.fail_on)
 
 
