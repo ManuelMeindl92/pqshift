@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from typing import Callable, Dict, List
 
-from ..models import Finding, ScanResult, Threat
+from ..models import Finding, ScanResult, Severity, Threat
 
 PRIORITY_LABELS = {
     1: "Now: harvest-now-decrypt-later exposure and already-broken crypto",
@@ -28,7 +28,10 @@ def plan(result: ScanResult) -> OrderedDict[int, Dict[str, List[Finding]]]:
 
 
 def verdict(result: ScanResult) -> str:
-    vulnerable = [f for f in result.findings if f.threat in (Threat.SHOR, Threat.CLASSICAL)]
+    # Library inventory entries (info) say "this library is present", not "this is used
+    # insecurely", so they must not decide the verdict.
+    vulnerable = [f for f in result.findings
+                  if f.threat in (Threat.SHOR, Threat.CLASSICAL) and f.severity != Severity.INFO]
     pqc = [f for f in result.findings if f.threat == Threat.NONE and f.rule_id == "PQS901"]
     if not vulnerable:
         return "No quantum-vulnerable cryptography detected."

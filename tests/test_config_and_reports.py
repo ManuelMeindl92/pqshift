@@ -69,3 +69,12 @@ def test_exit_codes(tmp_path):
 def test_readiness_score_bounds():
     res = scan([str(DEMO)])
     assert 0 <= res.readiness_score() < 50
+
+
+def test_verdict_ignores_library_inventory(tmp_path):
+    from pqshift.reporters import verdict
+
+    (tmp_path / "package.json").write_text('{"dependencies": {"jsonwebtoken": "9"}}\n')
+    res = scan([str(tmp_path)])
+    assert res.readiness_score() == 100
+    assert verdict(res) == "No quantum-vulnerable cryptography detected."
