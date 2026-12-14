@@ -4,7 +4,7 @@
 
 A stress test of 0.2.0 against hostile files, fuzzed keys, large repositories and a labelled
 corpus of crypto API calls. It found gaps in coverage and several ways to hang or crash a
-scan. All are fixed here. The test suite grew from 94 to 115 tests to keep them fixed.
+scan. All are fixed here. The test suite grew from 94 to 116 tests to keep them fixed.
 
 **Finds more.** A new test corpus (`tests/recall_cases.py`) holds 245 one-line cases from
 the APIs people actually call, in 12 languages: 216 that must be reported and 29 look-alikes
@@ -50,12 +50,17 @@ scanned repository and are now neutralised before they reach a report: terminal 
 sequences, Unicode bidi overrides ("Trojan Source") and Markdown/HTML in the Markdown report
 (which the GitHub Action writes to the job summary).
 
+**Changed default: symbolic links that leave the scanned folder are not followed.** 0.2.0
+followed them, so a link in an untrusted repository (a pull request scanned in CI) could make
+it read files elsewhere on the machine. pqshift now says how many links it skipped, and
+`--follow-symlinks` scans them, for example in `/etc/ssl/certs`. ripgrep and Semgrep use the
+same default. Links within the folder are always skipped, because the file they point to is
+scanned anyway; 0.2.0 reported it twice.
+
 **Other fixes**
 
 * UTF-16 files with a byte-order mark (common for Windows-edited C# and PowerShell) were
   skipped as binary; they are decoded now. A UTF-8 BOM is stripped.
-* A symlink to a file inside the scanned tree is skipped, so the file is not reported twice.
-  Links that leave the tree (`/etc/ssl/certs`, nginx `sites-enabled`) are still followed.
 * `-o` into a missing folder printed a traceback; it is now a one-line error with exit code 2.
 * Markdown output redirected to a file on Windows crashed with `UnicodeEncodeError`.
 * Piping into `head` printed a `BrokenPipeError`; Ctrl-C printed a traceback.

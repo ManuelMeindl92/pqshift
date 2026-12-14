@@ -142,6 +142,7 @@ class ScanResult:
     duration_ms: int = 0
     tool_version: str = ""
     baselined: int = 0  # findings hidden because they are in the baseline
+    symlinks_skipped: int = 0  # links leaving the scanned tree (see --follow-symlinks)
 
     def sorted_findings(self) -> List[Finding]:
         return sorted(

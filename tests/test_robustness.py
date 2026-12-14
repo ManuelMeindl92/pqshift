@@ -19,12 +19,13 @@ CERT = (Path(__file__).parents[1] / "examples" / "demo-app" / "certs" / "server.
 BIG = 400_000
 
 
-def _scan_subprocess(path, timeout=60):
+def _scan_subprocess(path, timeout=60, *extra):
     """Scan in a child process so a regression fails the test instead of hanging it."""
     env = {**os.environ, "PYTHONPATH": SRC}
     start = time.monotonic()
     proc = subprocess.run([sys.executable, "-m", "pqshift", "scan", str(path), "-f", "json",
-                           "--fail-on", "never"], env=env, capture_output=True, timeout=timeout)
+                           "--fail-on", "never", *extra], env=env, capture_output=True,
+                          timeout=timeout)
     assert proc.returncode == 0, proc.stderr.decode()[-500:]
     return json.loads(proc.stdout), time.monotonic() - start
 
@@ -40,13 +41,13 @@ def _scan_subprocess(path, timeout=60):
     ("h.cnf", "Groups =" + " " * BIG),
 ])
 def test_hostile_files_finish_quickly(tmp_path, name, content):
-    (tmp_path / name).write_text(content)
+    (tmp_path / name).write_text(content, encoding="utf-8")
     _, seconds = _scan_subprocess(tmp_path)
     assert seconds < 20
 
 
 def test_many_hits_are_capped(tmp_path):
-    (tmp_path / "gen.go").write_text("h := md5.Sum(x)\n" * 5000)
+    (tmp_path / "gen.go").write_text("h := md5.Sum(x)\n" * 5000, encoding="utf-8")
     findings = scan([str(tmp_path)]).findings
     assert len(findings) == 200 and findings[-1].details.get("more_in_file")
 
@@ -56,14 +57,27 @@ def test_special_files_and_symlinks_are_skipped(tmp_path):
     os.mkfifo(tmp_path / "pipe.conf")
     os.symlink("/dev/zero", tmp_path / "zero.pem")
     os.symlink(".", tmp_path / "loop")
-    (tmp_path / "real.py").write_text("h = hashlib.md5(x)\n")
+    (tmp_path / "real.py").write_text("h = hashlib.md5(x)\n", encoding="utf-8")
     os.symlink(tmp_path / "real.py", tmp_path / "link.py")
     outside = tmp_path.parent / f"{tmp_path.name}-outside.py"
-    outside.write_text("h = hashlib.sha1(x)\n")
+    outside.write_text("h = hashlib.sha1(x)\n", encoding="utf-8")
     os.symlink(outside, tmp_path / "shared.py")
-    report, _ = _scan_subprocess(tmp_path, timeout=30)
-    # link.py points into the tree (scanned once as real.py); shared.py leaves it.
+    # link.py points into the tree: scanned once, as real.py. shared.py and zero.pem leave
+    # the tree and are only followed with --follow-symlinks; /dev/zero is never read.
+    report, _ = _scan_subprocess(tmp_path, 30)
+    assert [f["file"] for f in report["findings"]] == ["real.py"]
+    report, _ = _scan_subprocess(tmp_path, 30, "--follow-symlinks")
     assert sorted(f["file"] for f in report["findings"]) == ["real.py", "shared.py"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs symlinks")
+def test_skipped_symlinks_are_reported(tmp_path, capsys):
+    outside = tmp_path.parent / f"{tmp_path.name}-ca.pem"
+    outside.write_text(CERT, encoding="utf-8")
+    os.symlink(outside, tmp_path / "ca.pem")
+    assert main(["scan", str(tmp_path), "--fail-on", "never"]) == 0
+    err = capsys.readouterr().err
+    assert "skipped 1 symbolic link" in err and "no files were scanned" in err
 
 
 def test_utf16_and_bom_files(tmp_path):
@@ -81,14 +95,16 @@ def test_pem_string_in_parser_code_is_not_a_key(tmp_path):
     (tmp_path / "parse.rs").write_text(
         'if l == "-----BEGIN PRIVATE KEY-----" { x() }\n'
         'if l == "-----BEGIN ENCRYPTED PRIVATE KEY-----" { y() }\n'
-        'let end = "-----END PRIVATE KEY-----";\n')
+        'let end = "-----END PRIVATE KEY-----";\n', encoding="utf-8")
     assert [f for f in scan([str(tmp_path)]).findings if f.rule_id.startswith("PQS61")] == []
 
 
 def test_untrusted_text_is_sanitised(tmp_path):
     (tmp_path / "nginx.conf").write_text(
-        'ssl_ecdh_curve "\x1b]0;pwned\x07|<img src=https://evil.example/x.png>";\n')
-    (tmp_path / "a[b]_c.py").write_text("h = hashlib.md5(x)  # \u202e hidden\n")
+        'ssl_ecdh_curve "\x1b]0;pwned\x07|<img src=https://evil.example/x.png>";\n',
+        encoding="utf-8")
+    (tmp_path / "a[b]_c.py").write_text("h = hashlib.md5(x)  # \u202e hidden\n",
+                                        encoding="utf-8")
     result = scan([str(tmp_path)])
     text = get_reporter("text")(result)
     md = get_reporter("markdown")(result)
@@ -97,8 +113,9 @@ def test_untrusted_text_is_sanitised(tmp_path):
 
 
 def test_definitions_are_not_uses(tmp_path):
-    (tmp_path / "a.py").write_text("def md5(path):\n    pass\nclass SHA1(Base):\n    pass\n")
-    (tmp_path / "b.go").write_text("func SHA1(b []byte) []byte {\n")
+    (tmp_path / "a.py").write_text("def md5(path):\n    pass\nclass SHA1(Base):\n    pass\n",
+                                   encoding="utf-8")
+    (tmp_path / "b.go").write_text("func SHA1(b []byte) []byte {\n", encoding="utf-8")
     assert scan([str(tmp_path)]).findings == []
 
 
@@ -112,7 +129,7 @@ def test_empty_scan_warns(tmp_path, capsys):
 
 
 def test_markdown_survives_a_legacy_console_encoding(tmp_path):
-    (tmp_path / "a.go").write_text("h := md5.Sum(x)\n")
+    (tmp_path / "a.go").write_text("h := md5.Sum(x)\n", encoding="utf-8")
     env = {**os.environ, "PYTHONPATH": SRC, "PYTHONIOENCODING": "cp1252"}
     proc = subprocess.run([sys.executable, "-m", "pqshift", "scan", str(tmp_path), "-f",
                            "markdown", "--fail-on", "never"], env=env, capture_output=True)
@@ -125,7 +142,7 @@ def test_corrupt_ssh_public_keys_are_not_reported(tmp_path):
     (tmp_path / "authorized_keys").write_text(
         "ssh-rsa " + "A" * 400 + "\n"  # zero-filled blob
         + "ssh-rsa " + good.split()[1] + " wrong type in front\n"
-        + good + " real\n")
+        + good + " real\n", encoding="utf-8")
     findings = scan([str(tmp_path)]).findings
     assert [(f.line, f.algorithm) for f in findings] == [(3, "Ed25519")]
 

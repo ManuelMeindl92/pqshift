@@ -55,6 +55,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "reported, capped at severity LOW)")
     s.add_argument("--include-vendored", action="store_true",
                    help="also scan node_modules, vendor, .venv, ...")
+    s.add_argument("--follow-symlinks", action="store_true",
+                   help="also scan files behind symbolic links that point outside the scanned "
+                        "folder, e.g. /etc/ssl/certs. Off by default, so a link in an untrusted "
+                        "repository cannot make pqshift read other files on the machine")
     s.add_argument("--baseline", metavar="FILE",
                    help="hide findings already listed in this baseline file and report "
                         "only new ones")
@@ -175,12 +179,17 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
             return EXIT_ERROR
         result = scan(args.paths, ScanOptions(exclude=args.exclude,
                                               include_vendored=args.include_vendored,
+                                              follow_symlinks=args.follow_symlinks,
                                               include_tests=not args.no_tests,
                                               min_severity=min_sev,
                                               disabled_rules=[d.upper() for d in args.disable]))
         if args.verbose:
             for err in result.errors:
                 print(f"pqshift: {err}", file=sys.stderr)
+        links = result.symlinks_skipped
+        if links:
+            print(f"pqshift: skipped {links} symbolic link(s) pointing outside the scanned "
+                  "folder; use --follow-symlinks to scan them", file=sys.stderr)
         if result.files_scanned == 0:
             print("pqshift: warning: no files were scanned (check the path and --exclude)",
                   file=sys.stderr)

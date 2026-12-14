@@ -91,6 +91,7 @@ def _mark_hybrid(findings: List[Finding], display: str) -> None:
 class ScanOptions:
     exclude: Sequence[str] = ()
     include_vendored: bool = False
+    follow_symlinks: bool = False
     include_tests: bool = True
     min_severity: Severity = Severity.INFO
     disabled_rules: Sequence[str] = field(default_factory=list)
@@ -145,7 +146,9 @@ def scan(paths: Sequence[str], options: ScanOptions = ScanOptions()) -> ScanResu
     roots = list(paths) or ["."]
     result = ScanResult(targets=roots, tool_version=__version__)
     seen = set()
-    for path in iter_files(roots, options.exclude, options.include_vendored):
+    skipped_links: list = []
+    for path in iter_files(roots, options.exclude, options.include_vendored,
+                           options.follow_symlinks, skipped_links):
         result.files_scanned += 1
         display = display_path(path, roots)
         in_tests = is_test_path(display)
@@ -168,5 +171,6 @@ def scan(paths: Sequence[str], options: ScanOptions = ScanOptions()) -> ScanResu
                 continue
             seen.add(key)
             result.findings.append(f)
+    result.symlinks_skipped = len(skipped_links)
     result.duration_ms = int((time.monotonic() - start) * 1000)
     return result

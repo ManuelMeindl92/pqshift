@@ -6,7 +6,7 @@ import fnmatch
 import os
 import stat
 from pathlib import Path
-from typing import Iterable, Iterator, List, Sequence
+from typing import Iterable, Iterator, List, Optional, Sequence
 
 DEFAULT_EXCLUDED_DIRS = {
     ".git", ".hg", ".svn", "node_modules", "vendor", "third_party", ".venv", "venv",
@@ -31,7 +31,8 @@ def _inside(link: Path, real_root: str) -> bool:
 
 
 def iter_files(roots: Iterable[str], exclude: Sequence[str] = (),
-               include_vendored: bool = False) -> Iterator[Path]:
+               include_vendored: bool = False, follow_symlinks: bool = False,
+               skipped_links: Optional[List[Path]] = None) -> Iterator[Path]:
     skip_dirs = set() if include_vendored else DEFAULT_EXCLUDED_DIRS
     for root in roots:
         p = Path(root)
@@ -51,12 +52,18 @@ def iter_files(roots: Iterable[str], exclude: Sequence[str] = (),
                 if exclude and _excluded(rel, exclude):
                     continue
                 path = Path(dirpath) / name
-                # A link to a file inside the tree is skipped: the file is scanned where it
-                # lives, so it is not reported twice. Links that leave the tree are followed
-                # (/etc/ssl/certs, nginx sites-enabled); _read_regular refuses FIFOs and
-                # devices behind them.
-                if path.is_symlink() and _inside(path, real_root):
-                    continue
+                if path.is_symlink():
+                    # A link to a file inside the tree is skipped: that file is scanned where
+                    # it lives. A link that leaves the tree is only followed on request, so
+                    # an untrusted repository (a pull request in CI) cannot make pqshift read
+                    # ~/.ssh or other files elsewhere on the machine. ripgrep and Semgrep
+                    # behave the same way. _read_regular refuses FIFOs and devices.
+                    if not os.path.exists(path) or _inside(path, real_root):
+                        continue
+                    if not follow_symlinks:
+                        if skipped_links is not None:
+                            skipped_links.append(path)
+                        continue
                 yield path
 
 

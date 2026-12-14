@@ -85,6 +85,7 @@ pqshift scan . -f markdown >> $GITHUB_STEP_SUMMARY
 pqshift scan . --no-tests --fail-on critical    # production code only
 pqshift scan . --write-baseline .pqshift-baseline.json   # accept today's findings
 pqshift scan . --baseline .pqshift-baseline.json         # report only new ones
+pqshift scan /etc/ssl/certs /etc/nginx --follow-symlinks   # a server's certs and configs
 pqshift tls api.example.com mail.example.com:465
 pqshift rules            # list all rules
 pqshift rules PQS301     # explain one rule
