@@ -17,28 +17,11 @@ RSA, ECC, Diffie-Hellman and already-broken crypto. It ranks every finding by
 
 </div>
 
-```console
-$ pipx install pqshift
-$ pqshift scan examples/demo-app
+<p align="center"><img src="docs/assets/demo.png" alt="pqshift scanning a project: findings with severity, suggested post-quantum replacement and a prioritized migration plan" width="820"></p>
 
-CRITICAL PQS102  python/crypto_utils.py:15
-         RSA encryption / key transport (harvest-now-decrypt-later) [RSA]
-         > return pub.encrypt(session_key, padding.OAEP(...))
-         -> ML-KEM-768 (+ AES-256-GCM) or hybrid X25519MLKEM768
-HIGH     PQS622  config/nginx.conf:5
-         TLS key exchange without post-quantum hybrid group
-         > ssl_ecdh_curve X25519:prime256v1;
-         -> X25519MLKEM768:X25519:P-256
-...
-Summary
-  critical: 5  high: 18  medium: 5  low: 0  info: 3
-  Quantum readiness score: 0/100
-  Not quantum-ready: no post-quantum algorithms found.
-
-Migration plan
-  P1 Now: harvest-now-decrypt-later exposure and already-broken crypto
-  P2 Next: quantum-vulnerable signatures and keys (deadline 2030-2035)
-  ...
+```bash
+pipx install pqshift
+pqshift scan .
 ```
 
 ## Why now?
@@ -50,6 +33,13 @@ Migration plan
   and migrate high-risk systems by **2030**. CNSA 2.0 sets similar dates for US national security systems.
 * **Step one is always an inventory.** You can't migrate what you can't find. Regulators
   increasingly ask for a *Cryptography Bill of Materials (CBOM)*, and pqshift produces one.
+
+## Tested on real code
+
+We ran pqshift on 34 widely used open-source projects (Django, requests, paramiko, certbot,
+golang.org/x/crypto, Caddy, MinIO, rustls, Tomcat and more) plus Ubuntu's default server
+configs, and checked the findings by hand: 39 of 40 sampled critical/high findings were
+correct. Results and what we fixed: [docs/blog/2026-12-scanning-34-open-source-projects.md](docs/blog/2026-12-scanning-34-open-source-projects.md).
 
 ## Features
 
