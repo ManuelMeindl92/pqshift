@@ -26,13 +26,26 @@ DEPRECATION = datetime(2030, 12, 31, tzinfo=timezone.utc)
 P256_DISTRUST = datetime(2027, 3, 15, tzinfo=timezone.utc)
 P256_REFS = [
     "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+    "https://github.com/TrustedRootProgram/Program-Requirements/blob/main/Announcements.md",
     "https://blogs.windows.com/msedgedev/2026/12/04/"
     "post-quantum-certificate-changes-coming-to-microsoft-edge/",
 ]
 P256_WHY = ("Chrome and Edge reject TLS certificate chains that contain a CA with a P-256 key "
-            "from 15 March 2027, and Windows plans to stop trusting P-256 roots on "
+            "from 15 March 2027, and Windows stops trusting public P-256 roots on "
             "23 February 2027. This applies to CAs that chain to a public root; private, "
             "locally trusted CAs are not affected by the browser change.")
+# Public roots with a P-256 key (SHA-256 of the certificate), from the Chrome Root Store,
+# Mozilla's CA bundle and Microsoft's Trusted Root Program in CCADB, December 2026.
+PUBLIC_P256_ROOTS = {
+    "18ce6cfe7bf14e60b2e347b8dfe868cb31d02ebb3ada271569f50343b46db3a4": "Amazon Root CA 3",
+    "b085d70b964f191a73e4af0d54ae7a0e07aafdaf9b71dd0862138ab7325a24a2":
+        "GlobalSign ECC Root CA - R4",
+    "bec94911c2955676db6c0a550986d76e3ba005667c442c9762b4fbb773de228c":
+        "GlobalSign ECC Root CA - R4 (second encoding, Microsoft only)",
+    "beb00b30839b9bc32c32e4447905950641f26421b15ed089198b518ae2ea1b99": "e-Szigno Root CA 2017",
+    "945bbc825ea554f489d1fd51a73ddf2ea624ac7019a05205225c22a78ccfa8b4":
+        "Trustwave Global ECC P256 Certification Authority (Microsoft only)",
+}
 REPLACEMENT = "ML-DSA-65 certificate (or composite ML-DSA + ECDSA during transition)"
 
 
@@ -46,33 +59,40 @@ def _key_threat(key: KeyInfo) -> Threat:
 
 def _p256_findings(cert: CertInfo, display: str, line: int, meta: dict,
                    issuer: Optional[CertInfo]) -> List[Finding]:
-    """Chrome/Edge distrust of P-256 CA keys. Leaf keys are not affected."""
+    """Chrome/Edge/Windows distrust of P-256 CA keys. Leaf keys are not affected."""
     if cert.not_after and cert.not_after < P256_DISTRUST:
         return []  # expires before the cutoff anyway
     name = cert.subject_cn or "unnamed"
-    # Roots are skipped: a self-signed P-256 certificate in a repository or on a server is
-    # almost always a private one, which the browser change does not affect, and public
-    # roots arrive with OS and browser updates. Intermediates in a chain file are what
-    # administrators deploy and can replace.
-    if cert.ca and not cert.self_signed and cert.key.curve == "P-256":
+    # Self-signed P-256 roots are reported only when they are public. In a repository or on
+    # a server a self-signed certificate is almost always a private CA, which the browser
+    # change does not affect.
+    if cert.self_signed:
+        if cert.sha256 not in PUBLIC_P256_ROOTS:
+            return []
+        return [make_finding(
+            "PQS605", display, line=line, algorithm="ECDSA P-256 (public root)",
+            primitive=Primitive.CERTIFICATE, threat=Threat.CLASSICAL,
+            message=(f"Public root '{PUBLIC_P256_ROOTS[cert.sha256]}' has an ECDSA P-256 key. "
+                     + P256_WHY),
+            replacement="Chain to a root with a P-384 or RSA key", references=P256_REFS,
+            **meta)]
+    if cert.ca and cert.key.curve == "P-256":
         return [make_finding(
             "PQS605", display, line=line, algorithm="ECDSA P-256 (CA key)",
             primitive=Primitive.CERTIFICATE, threat=Threat.CLASSICAL,
             message=f"CA certificate '{name}' has an ECDSA P-256 key. " + P256_WHY,
             replacement="CA with a P-384 or RSA-3072+ key", references=P256_REFS, **meta)]
-    # P-256 CAs sign with ecdsa-with-SHA256 and P-384 CAs with SHA-384, so the signature
-    # algorithm points to the issuer's curve when the issuer itself is not in the file.
-    if (not cert.self_signed and issuer is None
-            and cert.signature_algorithm == "ecdsa-with-SHA256"):
+    # The issuer is not in this file, but the size of its ECDSA signature shows its curve.
+    if issuer is None and cert.issuer_curve == "P-256":
+        kind = "CA certificate" if cert.ca else "Certificate"
         return [make_finding(
-            "PQS606", display, line=line, algorithm="ECDSA issuer, probably P-256",
+            "PQS606", display, line=line, algorithm="issued by a P-256 CA",
             primitive=Primitive.CERTIFICATE, threat=Threat.CLASSICAL,
-            message=(f"{'CA certificate' if cert.ca else 'Certificate'} '{name}' is signed "
-                     "with ecdsa-with-SHA256 by "
-                     f"'{cert.issuer_cn or 'unknown'}', which usually means the issuing CA has "
-                     "a P-256 key. The issuer is not in this file, so check it. " + P256_WHY),
-            replacement="CA with a P-384 or RSA-3072+ key", references=P256_REFS,
-            confidence="medium", **meta)]
+            message=(f"{kind} '{name}' was signed by '{cert.issuer_cn or 'unknown'}', and the "
+                     "signature shows that this CA has an ECDSA P-256 key. Check whether it "
+                     "chains to a public root. " + P256_WHY),
+            replacement="Certificate from a CA with a P-384 or RSA key",
+            references=P256_REFS, confidence="medium", **meta)]
     return []
 
 
@@ -167,13 +187,16 @@ def _collapse_trust_bundle(findings: List[Finding], display: str) -> List[Findin
     if len(roots) < TRUST_BUNDLE_MIN or any(f.rule_id == "PQS611" for f in findings):
         return findings
     vulnerable = len({f.line for f in certs if f.rule_id in ("PQS601", "PQS602")})
+    p256 = len({f.line for f in certs if f.rule_id == "PQS605"})
+    distrust = (f" {p256} of them are public P-256 roots, which Windows distrusts from "
+                "23 February 2027 and Chrome and Edge from 15 March 2027." if p256 else "")
     algs = sorted({f.algorithm for f in certs if f.rule_id in ("PQS601", "PQS602")})
     summary = make_finding(
         "PQS601", display, line=1, algorithm="CA trust bundle",
         primitive=Primitive.CERTIFICATE, threat=Threat.SHOR, severity=Severity.LOW,
         message=(f"Trust store with {len(roots)} certificates, {vulnerable} using "
                  f"quantum-vulnerable keys ({', '.join(algs[:6])}). Update it from your OS or "
-                 "certifi once PQC roots are published; no action needed in code."),
+                 "certifi once PQC roots are published; no action needed in code." + distrust),
         replacement="Vendor-supplied PQC roots (when available)",
         certificates=len(roots), vulnerable=vulnerable)
     return [f for f in findings if not f.rule_id.startswith("PQS60")] + [summary]

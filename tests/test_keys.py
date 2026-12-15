@@ -92,7 +92,13 @@ def test_p256_intermediate_in_fullchain_is_flagged():
 
 
 def test_p384_chain_is_clean():
+    # P-384 root -> P-384 intermediate -> leaf, signed with SHA-256 (the OpenSSL default)
     assert _ids_by_line("fullchain_p384.pem") == []
+
+
+def test_leaf_from_a_p384_ca_signed_with_sha256_is_not_flagged():
+    # the issuer is not in the file, but its signature is 48 bytes wide: P-384, not P-256
+    assert _ids_by_line("leaf_from_p384_ca.pem") == []
 
 
 def test_leaf_without_its_issuer_is_a_medium_hint():
@@ -106,13 +112,41 @@ def test_cert_expiring_before_the_cutoff_is_ignored():
     assert _ids_by_line("short.pem") == []
 
 
-def test_p256_root_is_not_flagged():
+def test_private_p256_root_is_not_flagged():
     # self-signed roots are usually private CAs, which the browser change leaves alone
     assert _ids_by_line("root_p256.pem") == []
 
 
-def test_p384_intermediate_signed_by_a_p256_root_gets_a_hint():
+def test_public_p256_root_is_flagged():
+    res = scan([str(P256 / "public_amazon_root_ca_3.pem")])
+    hits = [f for f in res.findings if f.rule_id == "PQS605"]
+    assert len(hits) == 1 and "Amazon Root CA 3" in hits[0].message
+    assert "23 February 2027" in hits[0].message
+
+
+def test_public_p256_root_in_a_trust_bundle_is_summarised(tmp_path):
+    roots = [(P256 / n).read_text() for n in ("public_amazon_root_ca_3.pem", "root_p256.pem")]
+    bundle = tmp_path / "ca-bundle.crt"
+    bundle.write_text("".join(roots * 6), encoding="utf-8")
+    found = scan([str(bundle)]).findings
+    assert [f.algorithm for f in found] == ["CA trust bundle"]
+    assert "6 of them are public P-256 roots" in found[0].message
+
+
+def test_intermediate_under_a_p256_root_gets_a_hint():
     assert _ids_by_line("int384_from_p256_root.pem") == [("PQS606", 1)]
+    # also when the P-256 root signed with SHA-384: the signature size gives it away
+    assert _ids_by_line("int384_sha384_from_p256_root.pem") == [("PQS606", 1)]
+
+
+def test_signer_curve_comes_from_the_signature():
+    def cert(name):
+        return asn1.parse_certificate(next(asn1.iter_pem_blocks((P256 / name).read_text()))[1])
+
+    assert cert("leaf_from_p384_ca.pem").signature_algorithm == "ecdsa-with-SHA256"
+    assert cert("leaf_from_p384_ca.pem").issuer_curve == "P-384"
+    assert cert("int384_sha384_from_p256_root.pem").issuer_curve == "P-256"
+    assert cert("public_amazon_root_ca_3.pem").sha256.startswith("18ce6cfe7bf14e60")
 
 
 def test_basic_constraints_are_parsed():

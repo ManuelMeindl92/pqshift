@@ -7,6 +7,7 @@ It never trusts lengths blindly and raises ``DERError`` on malformed input.
 from __future__ import annotations
 
 import base64
+import hashlib
 import re
 import struct
 from dataclasses import dataclass, field
@@ -172,6 +173,8 @@ class CertInfo:
     signature_algorithm: str = ""
     key: KeyInfo = field(default_factory=lambda: KeyInfo("unknown"))
     is_ca: Optional[bool] = None  # basicConstraints cA; None if the extension is absent
+    issuer_curve: str = ""  # curve of the signing key, read from the ECDSA signature size
+    sha256: str = ""  # fingerprint of the DER certificate, lowercase hex
 
     @property
     def self_signed(self) -> bool:
@@ -223,7 +226,8 @@ def _name_cn(tlv: TLV) -> str:
 
 def parse_certificate(der: bytes) -> CertInfo:
     cert = read_tlv(der, 0)
-    tbs, sig_alg = cert.children()[:2]
+    parts = cert.children()
+    tbs, sig_alg = parts[:2]
     fields = tbs.children()
     if fields and fields[0].tag == 0xA0:  # explicit version
         fields = fields[1:]
@@ -242,7 +246,27 @@ def parse_certificate(der: bytes) -> CertInfo:
     for extra in fields[6:]:
         if extra.tag == 0xA3:  # [3] extensions
             info.is_ca = _basic_constraints_ca(extra)
+    if info.signature_algorithm.startswith("ecdsa") and len(parts) > 2:
+        info.issuer_curve = _ecdsa_signer_curve(parts[2])
+    info.sha256 = hashlib.sha256(der[:cert.end]).hexdigest()
     return info
+
+
+def _ecdsa_signer_curve(bit_string: TLV) -> str:
+    """ECDSA-Sig-Value ::= SEQUENCE { r INTEGER, s INTEGER }. r and s are smaller than the
+    curve order, so their size shows the signer's curve: a P-384 signature with both
+    values below 2^256 has a chance of about 2^-256. Unknown or malformed: ""."""
+    try:
+        if bit_string.tag != 0x03 or bit_string.value[:1] != b"\x00":
+            return ""
+        r, s = read_tlv(bit_string.value, 1).children()[:2]
+    except (DERError, ValueError):
+        return ""
+    size = max(len(r.value.lstrip(b"\x00")), len(s.value.lstrip(b"\x00")))
+    for curve, limit in (("P-256", 32), ("P-384", 48), ("P-521", 66)):
+        if size <= limit:
+            return curve
+    return ""
 
 
 BASIC_CONSTRAINTS = "2.5.29.19"

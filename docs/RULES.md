@@ -23,7 +23,7 @@ Generated from `src/pqshift/rules.py` by `scripts/gen_rules_doc.py`. Do not edit
 | [PQS603](#pqs603) | critical | Certificate signed with MD5/SHA-1 |
 | [PQS604](#pqs604) | medium | Certificate expires after the 2030 RSA/ECC deprecation date |
 | [PQS605](#pqs605) | high | CA certificate with an ECDSA P-256 key (browsers reject from 15 March 2027) |
-| [PQS606](#pqs606) | medium | Certificate probably issued by a P-256 CA (check the chain) |
+| [PQS606](#pqs606) | medium | Certificate issued by a P-256 CA (check whether the CA is public) |
 | [PQS611](#pqs611) | critical | Private key committed to the repository |
 | [PQS612](#pqs612) | high | Quantum-vulnerable key file |
 | [PQS621](#pqs621) | high | Legacy TLS protocol enabled (TLS 1.0/1.1, SSLv3) |
@@ -242,13 +242,13 @@ Long-lived certificates using RSA/ECC must be replaced before 2030-2035.
 
 **CA certificate with an ECDSA P-256 key (browsers reject from 15 March 2027)** · severity `high`
 
-Get the certificate reissued under a CA whose key is P-384 or RSA-3072+, and deploy the new chain before 15 March 2027. Private, locally trusted CAs are not affected by the browser change, but should move off P-256 too.
+Get the certificate reissued under a CA whose key is P-384 or RSA-3072+, and deploy the new chain before 15 March 2027 (23 February 2027 for public roots on Windows). Private, locally trusted CAs are not affected by the browser change.
 
 ## PQS606
 
-**Certificate probably issued by a P-256 CA (check the chain)** · severity `medium`
+**Certificate issued by a P-256 CA (check whether the CA is public)** · severity `medium`
 
-Check the intermediate that issued this certificate. If its key is P-256 and it chains to a public root, get a certificate from a P-384 or RSA CA.
+Find out whether the issuing CA chains to a public root. If it does, get a certificate from a CA with a P-384 or RSA key before 15 March 2027. Private, locally trusted CAs are not affected.
 
 ## PQS611
 

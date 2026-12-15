@@ -39,7 +39,9 @@ BSI: Dict[str, Tuple[str | None, str | None]] = {
     "PQS622": ("SecP384r1MLKEM1024:SecP256r1MLKEM768:X25519MLKEM768:P-384:P-256",
                "Enable SecP384r1MLKEM1024 and SecP256r1MLKEM768 (RFC 10024), which BSI "
                "TR-02102-2 will recommend; X25519MLKEM768 is also allowed. Supported by "
-               "OpenSSL 3.5+."),
+               "OpenSSL 3.5+. In closed environments without browsers, TR-02102-2 also lists "
+               "the Brainpool curves for TLS 1.3 (RFC 8734) as classical groups; browsers do "
+               "not support them."),
 }
 
 

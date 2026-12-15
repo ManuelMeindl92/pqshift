@@ -31,9 +31,10 @@ pqshift scan .
 * **The deadlines are set.** NIST IR 8547 deprecates RSA/ECC in **2030** and disallows
   them in **2035**. The EU's coordinated roadmap asks organisations to *start* in **2026**
   and migrate high-risk systems by **2030**. CNSA 2.0 sets similar dates for US national security systems.
-* **The first browser deadline is 15 March 2027.** From then on Chrome and Edge reject TLS
-  certificate chains with an ECDSA P-256 CA key (leaf keys are fine). pqshift flags such
-  intermediates in your chain files.
+* **The first certificate deadlines are in February and March 2027.** Windows stops trusting
+  public roots with an ECDSA P-256 key on 23 February 2027, and from 15 March 2027 Chrome
+  and Edge reject TLS chains with a P-256 CA anywhere in them (leaf keys are fine). pqshift
+  flags such CAs in your chain files, and certificates issued by them.
 * **Step one is always an inventory.** You can't migrate what you can't find. Regulators
   increasingly ask for a *Cryptography Bill of Materials (CBOM)*, and pqshift produces one.
 
@@ -63,7 +64,7 @@ from the scanned repo cannot inject terminal escapes or Markdown into reports. O
 | 📉 **Baseline mode** | Accept today's findings once, then fail pull requests only on *new* quantum-vulnerable crypto |
 | 🧪 **Knows test code** | Test folders, fixtures, docs, demos, benchmarks, fuzzers and Rust `#[cfg(test)]` modules are capped at LOW, so production findings stand out |
 | 🛡️ **Safe on untrusted repos** | Never runs code, reads only regular files inside the scanned folder, survives fuzzed and malformed input, and escapes file names and code before they reach a terminal or report |
-| 📜 **Certificates & keys** | PEM, DER, PKCS#8, OpenSSH, `authorized_keys`. Key type, size, curve, signature hash and expiry, parsed by a built-in ASN.1 reader. Flags P-256 CAs in chains, which Chrome and Edge reject from 15 March 2027 |
+| 📜 **Certificates & keys** | PEM, DER, PKCS#8, OpenSSH, `authorized_keys`. Key type, size, curve, signature hash and expiry, parsed by a built-in ASN.1 reader. Flags P-256 CAs in chains, which Windows, Chrome and Edge reject from 2027 |
 | ⚙️ **TLS & SSH configs** | nginx, Apache, HAProxy, OpenSSL, sshd, plus TLS settings in Go/Node/Python/Java/.NET code. Flags legacy TLS, weak ciphers and *missing hybrid PQ key exchange* |
 | 🌐 **Live endpoints** | `pqshift tls example.com` checks the negotiated protocol and the server certificate |
 | 📦 **Dependency inventory** | Crypto libraries in `requirements.txt`, `package.json`, `go.mod`, `Cargo.toml`, `pom.xml`, … and whether they support PQC |
@@ -142,7 +143,9 @@ the German BSI's [TR-02102](https://www.bsi.bund.de/dok/TR-02102):
 * In TLS 1.3 the NIST-curve hybrid groups `SecP384r1MLKEM1024` and `SecP256r1MLKEM768`
   from [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024), which the next TR-02102-2
   will recommend; `X25519MLKEM768` is allowed in addition. For nginx or OpenSSL 3.5+ that
-  means `SecP384r1MLKEM1024:SecP256r1MLKEM768:X25519MLKEM768:P-384:P-256`.
+  means `SecP384r1MLKEM1024:SecP256r1MLKEM768:X25519MLKEM768:P-384:P-256`. In closed
+  environments without browsers, the TR also lists the Brainpool curves for TLS 1.3
+  (RFC 8734); pqshift mentions them but leaves them out of the suggested list.
 
 The profile changes only the recommendations. Findings, severities and baselines stay the
 same, and signature advice is unchanged.
@@ -201,7 +204,7 @@ and the CBOM is attached as a build artifact.
 | **Already broken** (P1) | MD5, SHA-1, DES/3DES, RC4, ECB, TLS 1.0/1.1, `ssh-rsa`, RSA < 2048 | Insecure today, quantum or not |
 | **Signatures & keys** (P2) | RSA, ECDSA, EdDSA, DSA, JWT `RS256/ES256`, X.509 certificates | Forgery after a CRQC exists; long-lived roots and firmware first |
 | **Grover** (P3) | AES-128 | Reduced margin. Prefer AES-256 for long-term secrets |
-| **Certificate chains** | Intermediate CA with an ECDSA P-256 key | Chrome and Edge reject such chains from 15 March 2027 |
+| **Certificate chains** | Intermediate or public root CA with an ECDSA P-256 key, certificates issued by one | Windows, Chrome and Edge stop trusting them in February/March 2027 |
 | **Already PQC** (info) | ML-KEM, ML-DSA, SLH-DSA, X25519MLKEM768, SecP256r1MLKEM768, liboqs | Tracked so you can measure progress |
 
 Full list with references: [docs/RULES.md](docs/RULES.md).
@@ -243,7 +246,9 @@ are a good place to start.
   IETF [RFC 10024: Post-Quantum Traditional Hybrid Key Agreement for TLS 1.3](https://www.rfc-editor.org/rfc/rfc10024)
   (used by `--profile bsi`)
 * Google, [Keeping HTTPS connections safe in Chrome](https://blog.google/security/keeping-https-connections-safe-in-chrome/)
-  (P-256 CA distrust, 15 March 2027)
+  (P-256 CA distrust, 15 March 2027) and Microsoft's
+  [Trusted Root Program announcement](https://github.com/TrustedRootProgram/Program-Requirements/blob/main/Announcements.md)
+  (Windows, 23 February 2027)
 * [CycloneDX Cryptography Bill of Materials](https://cyclonedx.org/capabilities/cbom/)
 * [Open Quantum Safe](https://openquantumsafe.org/)
 

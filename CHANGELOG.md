@@ -2,21 +2,33 @@
 
 ## 0.4.0
 
-* **P-256 CAs in certificate chains (PQS605, PQS606).** From 15 March 2027 Chrome and Edge
-  reject TLS certificate chains with an ECDSA P-256 CA key, and Windows plans to drop
-  trust in public P-256 roots on 23 February 2027. pqshift now flags intermediate CA
-  certificates with a P-256 key that are still valid on 15 March 2027 (PQS605, high), and
-  certificates signed with `ecdsa-with-SHA256` whose issuer is not in the same file, which
-  usually means a P-256 issuing CA (PQS606, medium confidence). Leaf keys are not affected.
-  Self-signed roots are skipped, because in a repository or on a server they are almost
-  always private CAs, which the browser change leaves alone. Chain files such as
-  `fullchain.pem` are now read as a whole, so the issuer of each certificate is looked up.
+* **P-256 CAs in certificate chains (PQS605, PQS606).** Windows stops trusting public
+  roots with an ECDSA P-256 key on 23 February 2027, and from 15 March 2027 Chrome and Edge
+  reject TLS certificate chains with a P-256 CA key anywhere in them. Leaf keys are not
+  affected. pqshift now reports:
+  * PQS605 (high): intermediate CA certificates with a P-256 key, and the five public
+    P-256 roots (Amazon Root CA 3, GlobalSign ECC Root CA - R4 in two encodings,
+    e-Szigno Root CA 2017, Trustwave Global ECC P256), matched by SHA-256 fingerprint.
+    The list comes from the Chrome Root Store, Mozilla's CA bundle and Microsoft's
+    Trusted Root Program in CCADB. Other self-signed roots are skipped: in a repository
+    or on a server they are almost always private CAs, which the browser change leaves
+    alone. In a trust store the summary counts the public P-256 roots.
+  * PQS606 (medium confidence): a certificate whose issuer is not in the same file but
+    has a P-256 key. pqshift reads the issuer's curve from the size of the ECDSA
+    signature, so a private P-384 CA that signs with SHA-256 (the OpenSSL default) is not
+    reported.
+
+  Certificates that expire before the cutoff are skipped. Chain files such as
+  `fullchain.pem` are read as a whole, so the issuer of each certificate is looked up.
+  Suggested and reviewed by Michal Napiorkowski (IRONDOTS).
 * **`--profile bsi`.** Recommendations per the German BSI's TR-02102 instead of the NIST
   defaults: post-quantum key exchange only as a hybrid, ML-KEM-768 or ML-KEM-1024, and in
   TLS 1.3 the RFC 10024 groups `SecP384r1MLKEM1024` and `SecP256r1MLKEM768`, with
   `X25519MLKEM768` allowed in addition. Also `profile = "bsi"` in `.pqshift.toml`, which
   the GitHub Action picks up. The profile changes advice only: findings, severities and
-  baselines stay the same. Reports name the profile.
+  baselines stay the same. Reports name the profile. For closed environments it mentions
+  the Brainpool curves for TLS 1.3 (RFC 8734), which TR-02102-2 also lists. Suggested and
+  reviewed by Michal Napiorkowski (IRONDOTS).
 * The RFC 10024 groups (`SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, `X448MLKEM1024`) in code
   now count as post-quantum in use (PQS901), e.g. Go's `tls.SecP384r1MLKEM1024`.
 * With `--follow-symlinks`, a link is judged by its first hop. Hash-named links in

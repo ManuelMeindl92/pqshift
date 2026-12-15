@@ -548,11 +548,14 @@ EXTRA_RULES: Dict[str, Tuple[str, Severity, str]] = {
     "PQS605": ("CA certificate with an ECDSA P-256 key (browsers reject from 15 March 2027)",
                Severity.HIGH,
                "Get the certificate reissued under a CA whose key is P-384 or RSA-3072+, and "
-               "deploy the new chain before 15 March 2027. Private, locally trusted CAs are "
-               "not affected by the browser change, but should move off P-256 too."),
-    "PQS606": ("Certificate probably issued by a P-256 CA (check the chain)", Severity.MEDIUM,
-               "Check the intermediate that issued this certificate. If its key is P-256 and "
-               "it chains to a public root, get a certificate from a P-384 or RSA CA."),
+               "deploy the new chain before 15 March 2027 (23 February 2027 for public roots "
+               "on Windows). Private, locally trusted CAs are not affected by the browser "
+               "change."),
+    "PQS606": ("Certificate issued by a P-256 CA (check whether the CA is public)",
+               Severity.MEDIUM,
+               "Find out whether the issuing CA chains to a public root. If it does, get a "
+               "certificate from a CA with a P-384 or RSA key before 15 March 2027. Private, "
+               "locally trusted CAs are not affected."),
     "PQS611": ("Private key committed to the repository", Severity.CRITICAL,
                "Remove the key, rotate it, and purge it from git history."),
     "PQS612": ("Quantum-vulnerable key file", Severity.HIGH, KEM_FIX + " " + SIG_FIX),
