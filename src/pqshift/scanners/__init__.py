@@ -9,7 +9,8 @@ from ..rules import EXTRA_RULES, NIST_IR_8547
 def make_finding(rule_id: str, file: str, *, algorithm: str, primitive: Primitive,
                  threat: Threat, message: str, line: int = 0, snippet: str = "",
                  severity: Optional[Severity] = None, replacement: str = "",
-                 references: Optional[List[str]] = None, **details: Any) -> Finding:
+                 references: Optional[List[str]] = None, confidence: str = "high",
+                 **details: Any) -> Finding:
     title, default_sev, remediation = EXTRA_RULES[rule_id]
     return Finding(
         rule_id=rule_id,
@@ -26,4 +27,5 @@ def make_finding(rule_id: str, file: str, *, algorithm: str, primitive: Primitiv
         replacement=replacement,
         references=references if references is not None else [NIST_IR_8547],
         details={k: v for k, v in details.items() if v not in (None, "")},
+        confidence=confidence,
     )

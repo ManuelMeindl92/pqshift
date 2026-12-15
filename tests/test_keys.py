@@ -75,3 +75,52 @@ def test_trust_bundle_is_collapsed(tmp_path):
     findings = scan([str(p)]).findings
     assert len(findings) == 1
     assert findings[0].algorithm == "CA trust bundle" and findings[0].severity.value == "low"
+
+
+# ---------------------------------------------------------------- P-256 CA distrust
+P256 = FIX / "p256"
+
+
+def _ids_by_line(name):
+    return sorted((f.rule_id, f.line) for f in scan([str(P256 / name)]).findings
+                  if f.rule_id in ("PQS605", "PQS606"))
+
+
+def test_p256_intermediate_in_fullchain_is_flagged():
+    # leaf (line 1) issued by an intermediate with a P-256 key (line 12)
+    assert _ids_by_line("fullchain_p256.pem") == [("PQS605", 12)]
+
+
+def test_p384_chain_is_clean():
+    assert _ids_by_line("fullchain_p384.pem") == []
+
+
+def test_leaf_without_its_issuer_is_a_medium_hint():
+    res = scan([str(P256 / "cert_only.pem")])
+    hits = [f for f in res.findings if f.rule_id == "PQS606"]
+    assert len(hits) == 1 and hits[0].confidence == "medium"
+    assert "Test Int P256" in hits[0].message
+
+
+def test_cert_expiring_before_the_cutoff_is_ignored():
+    assert _ids_by_line("short.pem") == []
+
+
+def test_p256_root_is_not_flagged():
+    # self-signed roots are usually private CAs, which the browser change leaves alone
+    assert _ids_by_line("root_p256.pem") == []
+
+
+def test_p384_intermediate_signed_by_a_p256_root_gets_a_hint():
+    assert _ids_by_line("int384_from_p256_root.pem") == [("PQS606", 1)]
+
+
+def test_basic_constraints_are_parsed():
+    def cert(name, i=0):
+        blocks = list(asn1.iter_pem_blocks((P256 / name).read_text()))
+        return asn1.parse_certificate(blocks[i][1])
+
+    leaf, inter = cert("fullchain_p256.pem", 0), cert("fullchain_p256.pem", 1)
+    assert leaf.is_ca is False and not leaf.ca
+    assert inter.is_ca is True and inter.key.curve == "P-256"
+    assert cert("root_p256.pem").ca and cert("root_p256.pem").self_signed

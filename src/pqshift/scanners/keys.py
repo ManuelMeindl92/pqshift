@@ -6,7 +6,7 @@ import base64
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Optional, Tuple
 
 from .. import asn1
 from ..asn1 import CertInfo, DERError, KeyInfo
@@ -23,6 +23,16 @@ SSH_PUB_RE = re.compile(
     re.MULTILINE,
 )
 DEPRECATION = datetime(2030, 12, 31, tzinfo=timezone.utc)
+P256_DISTRUST = datetime(2027, 3, 15, tzinfo=timezone.utc)
+P256_REFS = [
+    "https://blog.google/security/keeping-https-connections-safe-in-chrome/",
+    "https://blogs.windows.com/msedgedev/2026/12/04/"
+    "post-quantum-certificate-changes-coming-to-microsoft-edge/",
+]
+P256_WHY = ("Chrome and Edge reject TLS certificate chains that contain a CA with a P-256 key "
+            "from 15 March 2027, and Windows plans to stop trusting P-256 roots on "
+            "23 February 2027. This applies to CAs that chain to a public root; private, "
+            "locally trusted CAs are not affected by the browser change.")
 REPLACEMENT = "ML-DSA-65 certificate (or composite ML-DSA + ECDSA during transition)"
 
 
@@ -34,7 +44,40 @@ def _key_threat(key: KeyInfo) -> Threat:
     return Threat.NONE if key.quantum_safe else Threat.SHOR
 
 
-def _cert_findings(cert: CertInfo, display: str, line: int) -> List[Finding]:
+def _p256_findings(cert: CertInfo, display: str, line: int, meta: dict,
+                   issuer: Optional[CertInfo]) -> List[Finding]:
+    """Chrome/Edge distrust of P-256 CA keys. Leaf keys are not affected."""
+    if cert.not_after and cert.not_after < P256_DISTRUST:
+        return []  # expires before the cutoff anyway
+    name = cert.subject_cn or "unnamed"
+    # Roots are skipped: a self-signed P-256 certificate in a repository or on a server is
+    # almost always a private one, which the browser change does not affect, and public
+    # roots arrive with OS and browser updates. Intermediates in a chain file are what
+    # administrators deploy and can replace.
+    if cert.ca and not cert.self_signed and cert.key.curve == "P-256":
+        return [make_finding(
+            "PQS605", display, line=line, algorithm="ECDSA P-256 (CA key)",
+            primitive=Primitive.CERTIFICATE, threat=Threat.CLASSICAL,
+            message=f"CA certificate '{name}' has an ECDSA P-256 key. " + P256_WHY,
+            replacement="CA with a P-384 or RSA-3072+ key", references=P256_REFS, **meta)]
+    # P-256 CAs sign with ecdsa-with-SHA256 and P-384 CAs with SHA-384, so the signature
+    # algorithm points to the issuer's curve when the issuer itself is not in the file.
+    if (not cert.self_signed and issuer is None
+            and cert.signature_algorithm == "ecdsa-with-SHA256"):
+        return [make_finding(
+            "PQS606", display, line=line, algorithm="ECDSA issuer, probably P-256",
+            primitive=Primitive.CERTIFICATE, threat=Threat.CLASSICAL,
+            message=(f"{'CA certificate' if cert.ca else 'Certificate'} '{name}' is signed "
+                     "with ecdsa-with-SHA256 by "
+                     f"'{cert.issuer_cn or 'unknown'}', which usually means the issuing CA has "
+                     "a P-256 key. The issuer is not in this file, so check it. " + P256_WHY),
+            replacement="CA with a P-384 or RSA-3072+ key", references=P256_REFS,
+            confidence="medium", **meta)]
+    return []
+
+
+def _cert_findings(cert: CertInfo, display: str, line: int,
+                   issuer: Optional[CertInfo] = None) -> List[Finding]:
     out: List[Finding] = []
     meta = dict(
         subject=cert.subject_cn,
@@ -45,6 +88,7 @@ def _cert_findings(cert: CertInfo, display: str, line: int) -> List[Finding]:
         key_bits=cert.key.bits or None,
     )
     who = f"Certificate '{cert.subject_cn or 'unnamed'}'"
+    out.extend(_p256_findings(cert, display, line, meta, issuer))
     if cert.key.quantum_safe:
         return out
     if cert.key.algorithm.startswith("RSA") and 0 < cert.key.bits < 2048:
@@ -93,8 +137,6 @@ def _key_finding(key: KeyInfo, display: str, line: int, private: bool) -> List[F
 
 
 def _parse_block(label: str, der: bytes, display: str, line: int) -> List[Finding]:
-    if label in ("CERTIFICATE", "TRUSTED CERTIFICATE"):
-        return _cert_findings(asn1.parse_certificate(der), display, line)
     if label == "PUBLIC KEY":
         return _key_finding(asn1.parse_spki(asn1.read_tlv(der, 0)), display, line, False)
     if label == "RSA PUBLIC KEY":
@@ -140,11 +182,21 @@ def _collapse_trust_bundle(findings: List[Finding], display: str) -> List[Findin
 def scan_keys(path: Path, display: str, text: str, raw: bytes) -> List[Finding]:
     findings: List[Finding] = []
     if text and "-----BEGIN " in text:
+        certs: List[Tuple[CertInfo, int]] = []
         for label, der, line in asn1.iter_pem_blocks(text):
             try:
-                findings.extend(_parse_block(label, der, display, line))
+                if label in ("CERTIFICATE", "TRUSTED CERTIFICATE"):
+                    certs.append((asn1.parse_certificate(der), line))
+                else:
+                    findings.extend(_parse_block(label, der, display, line))
             except (DERError, IndexError, ValueError):
                 continue  # unsupported or corrupt block: skip, never crash
+        # A chain file (fullchain.pem) holds the issuers too: judge them directly.
+        by_subject: Dict[str, CertInfo] = {c.subject_cn: c for c, _ in certs if c.subject_cn}
+        for cert, line in certs:
+            issuer = None if cert.self_signed else by_subject.get(cert.issuer_cn)
+            findings.extend(_cert_findings(cert, display, line, issuer))
+        findings.sort(key=lambda f: f.line)
         findings = _collapse_trust_bundle(findings, display)
     if text:
         index = LineIndex(text)

@@ -71,6 +71,18 @@ def test_special_files_and_symlinks_are_skipped(tmp_path):
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs symlinks")
+def test_chained_symlinks_are_scanned_once(tmp_path):
+    # /etc/ssl/certs: hash name -> file name in the same directory -> file elsewhere
+    outside = tmp_path.parent / f"{tmp_path.name}-store"
+    outside.mkdir()
+    (outside / "real.py").write_text("h = hashlib.md5(x)\n", encoding="utf-8")
+    os.symlink(outside / "real.py", tmp_path / "named.py")
+    os.symlink("named.py", tmp_path / "1a2b3c4d.py")
+    report, _ = _scan_subprocess(tmp_path, 30, "--follow-symlinks")
+    assert [f["file"] for f in report["findings"]] == ["named.py"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs symlinks")
 def test_skipped_symlinks_are_reported(tmp_path, capsys):
     outside = tmp_path.parent / f"{tmp_path.name}-ca.pem"
     outside.write_text(CERT, encoding="utf-8")
@@ -156,7 +168,7 @@ def test_mutated_keys_never_crash(tmp_path):
 
     rnd = random.Random(2026)
     fixtures = Path(__file__).parent / "fixtures"
-    seeds = [(p.suffix, p.read_bytes()) for p in sorted(fixtures.iterdir())]
+    seeds = [(p.suffix, p.read_bytes()) for p in sorted(fixtures.rglob("*")) if p.is_file()]
     seeds.append((".crt", CERT.encode()))
     body = "".join(CERT.splitlines()[1:-1])
     der = base64.b64decode(body)

@@ -23,10 +23,13 @@ def _excluded(rel: str, patterns: Sequence[str]) -> bool:
 
 
 def _inside(link: Path, real_root: str) -> bool:
-    target = os.path.realpath(link)
+    """Does the link's first hop land inside the tree? Then the walk reaches that file
+    (or link) on its own; /etc/ssl/certs links hash names to names that link onward."""
     try:
-        return os.path.commonpath([target, real_root]) == real_root
-    except ValueError:  # different drives on Windows
+        hop = os.path.join(os.path.dirname(link), os.readlink(link))
+        hop = os.path.join(os.path.realpath(os.path.dirname(hop)), os.path.basename(hop))
+        return os.path.commonpath([hop, real_root]) == real_root
+    except (OSError, ValueError):  # unreadable link, or different drives on Windows
         return False
 
 

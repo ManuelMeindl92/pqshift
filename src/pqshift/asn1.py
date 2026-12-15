@@ -171,10 +171,16 @@ class CertInfo:
     not_after: Optional[datetime] = None
     signature_algorithm: str = ""
     key: KeyInfo = field(default_factory=lambda: KeyInfo("unknown"))
+    is_ca: Optional[bool] = None  # basicConstraints cA; None if the extension is absent
 
     @property
     def self_signed(self) -> bool:
         return bool(self.subject_cn) and self.subject_cn == self.issuer_cn
+
+    @property
+    def ca(self) -> bool:
+        """A CA certificate: basicConstraints says so, or an old root without it."""
+        return bool(self.is_ca) or (self.is_ca is None and self.self_signed)
 
 
 def parse_alg_id(tlv: TLV) -> Tuple[str, Optional[TLV]]:
@@ -233,7 +239,29 @@ def parse_certificate(der: bytes) -> CertInfo:
     info.subject_cn = _name_cn(fields[4])
     info.key = parse_spki(fields[5])
     info.signature_algorithm = oid_name(parse_alg_id(sig_alg)[0])
+    for extra in fields[6:]:
+        if extra.tag == 0xA3:  # [3] extensions
+            info.is_ca = _basic_constraints_ca(extra)
     return info
+
+
+BASIC_CONSTRAINTS = "2.5.29.19"
+
+
+def _basic_constraints_ca(extensions: TLV) -> Optional[bool]:
+    wrapped = extensions.children()
+    if not wrapped:
+        return None
+    for ext in wrapped[0].children():
+        kids = ext.children()
+        if not kids or kids[0].tag != 0x06 or decode_oid(kids[0].value) != BASIC_CONSTRAINTS:
+            continue
+        if kids[-1].tag != 0x04:
+            return None
+        inner = read_tlv(kids[-1].value, 0).children()
+        # BasicConstraints ::= SEQUENCE { cA BOOLEAN DEFAULT FALSE, pathLen INTEGER OPTIONAL }
+        return bool(inner) and inner[0].tag == 0x01 and inner[0].value[:1] not in (b"", b"\x00")
+    return None
 
 
 def parse_pkcs8(der: bytes) -> KeyInfo:
