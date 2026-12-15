@@ -5,7 +5,7 @@ Ideas are tracked as GitHub issues; this is the big picture. Contributions welco
 ## 0.2: precision
 - [x] Python AST mode: import aliases resolved (0.2.0). Next: key sizes from arguments
 - [x] Baseline file: only report *new* findings in pull requests (0.2.0)
-- [ ] `.pqshift.toml` configuration (excludes, disabled rules, severity overrides)
+- [x] `.pqshift.toml` project settings: excludes, disabled rules, fail threshold, test code (#11)
 - [ ] Lockfile parsing (`package-lock.json`, `poetry.lock`, `go.sum`, `Cargo.lock`) with versions
 
 ## 0.3: hardening and coverage

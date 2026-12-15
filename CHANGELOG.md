@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+* **Project settings file.** Put `exclude`, `disable`, `fail-on` and `no-tests` under
+  `[pqshift]` in `.pqshift.toml` in the scanned folder. Flags on the command line win,
+  `--include-tests` overrides `no-tests = true`, and `--no-config` ignores the file. In CI
+  the file comes from the branch being scanned, so review changes to it like changes to the
+  workflow. Needs Python 3.11+; Python 3.10 warns and skips it. (#11, fixes #3)
+
 ## 0.3.0
 
 A stress test of 0.2.0 against hostile files, fuzzed keys, large repositories and a labelled
