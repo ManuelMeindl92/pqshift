@@ -83,12 +83,30 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+CONFIG_NAME = ".pqshift.toml"
+
+
+def _config_path(paths: Sequence[str]) -> Optional[Path]:
+    """The folder being scanned decides, or else the current directory when everything
+    scanned lies inside it: the pre-commit hook passes changed file names, not a folder.
+    Targets elsewhere get no settings, so one project never sets policy for another."""
+    if len(paths) == 1 and Path(paths[0]).is_dir():
+        own = Path(paths[0]) / CONFIG_NAME
+        if own.is_file() or own.is_symlink():
+            return own
+    cwd = Path.cwd().resolve()
+    for p in paths:
+        try:
+            Path(p).resolve().relative_to(cwd)
+        except (ValueError, OSError):
+            return None
+    return Path(CONFIG_NAME)
+
+
 def _scan_defaults(args: argparse.Namespace) -> dict:
-    # Never apply one project's policy to unrelated scan targets.
-    if args.no_config or len(args.paths) != 1:
+    path = None if args.no_config else _config_path(args.paths)
+    if path is None:
         return {}
-    root = Path(args.paths[0])
-    path = (root.parent if root.is_file() else root) / ".pqshift.toml"
     # Do not let a checkout redirect automatic config reads outside the scan root.
     if path.is_symlink():
         print(f"pqshift: warning: ignoring symbolic link {path}", file=sys.stderr)

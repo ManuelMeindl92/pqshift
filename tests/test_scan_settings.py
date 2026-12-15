@@ -103,3 +103,21 @@ def test_config_symlink_is_not_loaded(tmp_path, capsys):
         pytest.skip("symlinks unavailable")
     assert main(["scan", str(root)]) == 0
     assert "ignoring symbolic link" in capsys.readouterr().err
+
+
+@requires_toml
+def test_file_lists_use_the_current_directory(tmp_path, tmp_path_factory, monkeypatch, capsys):
+    """The pre-commit hook passes changed files, and `scan src` names a subfolder:
+    both use the project's settings from the current directory."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".pqshift.toml").write_text('[pqshift]\ndisable = ["PQS401"]\n')
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("hashlib.md5(b'')\n")
+    (tmp_path / "src" / "b.py").write_text("hashlib.md5(b'')\n")
+    assert main(["scan", "src/a.py", "src/b.py"]) == 0
+    assert main(["scan", "src"]) == 0
+    assert main(["scan", "src", "--no-config"]) == 1
+    outside = tmp_path_factory.mktemp("elsewhere") / "app.py"
+    outside.write_text("hashlib.md5(b'')\n")
+    assert main(["scan", str(outside)]) == 1  # not inside this project: no settings
+    capsys.readouterr()

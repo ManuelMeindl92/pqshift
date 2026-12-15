@@ -1,7 +1,7 @@
 - id: pqshift
   name: pqshift (post-quantum crypto scanner)
   description: Block new quantum-vulnerable or broken cryptography from being committed.
-  entry: pqshift scan --fail-on high --min-severity medium
+  entry: pqshift scan --min-severity medium
   language: python
   pass_filenames: true
   types: [text]

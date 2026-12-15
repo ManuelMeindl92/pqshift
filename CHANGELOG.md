@@ -1,12 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 * **Project settings file.** Put `exclude`, `disable`, `fail-on` and `no-tests` under
-  `[pqshift]` in `.pqshift.toml` in the scanned folder. Flags on the command line win,
-  `--include-tests` overrides `no-tests = true`, and `--no-config` ignores the file. In CI
-  the file comes from the branch being scanned, so review changes to it like changes to the
-  workflow. Needs Python 3.11+; Python 3.10 warns and skips it. (#11, fixes #3)
+  `[pqshift]` in `.pqshift.toml`, and every developer and CI run uses the same settings:
+
+  ```toml
+  [pqshift]
+  exclude = ["legacy/*"]
+  disable = ["PQS501"]
+  fail-on = "critical"
+  ```
+
+  `scan DIR` reads `DIR/.pqshift.toml`; file lists and subfolders, including the pre-commit
+  hook, read the one in the current directory. Flags on the command line win,
+  `--include-tests` overrides `no-tests = true`, and `--no-config` ignores the file. A
+  symlinked settings file is ignored. In CI the file comes from the branch being scanned,
+  so review changes to it like changes to the workflow. Needs Python 3.11+; Python 3.10
+  warns and skips it. Contributed in #11, fixes #3.
+* The pre-commit hook no longer passes `--fail-on high` (still the default), so a
+  `fail-on` in `.pqshift.toml` applies there too.
 
 ## 0.3.0
 

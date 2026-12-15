@@ -111,9 +111,12 @@ fail-on = "critical"
 no-tests = true
 ```
 
-`pqshift scan` looks in the current directory, `scan DIR` in `DIR`, and `scan FILE`
-beside the file. Multiple targets skip project settings so one project cannot set
-policy for another. Python 3.10 warns and skips the file; Python 3.11+ uses `tomllib`.
+`scan DIR` uses `DIR/.pqshift.toml`. Otherwise pqshift uses the file in the current
+directory, as long as everything you scan is inside it; that also covers the pre-commit
+hook, which passes the names of changed files. Targets outside the current directory get
+no project settings, so one project cannot set policy for another. Files you name
+explicitly are scanned even if they match `exclude`. Python 3.10 warns and skips the
+file; Python 3.11+ uses `tomllib`.
 
 CLI options replace individual settings, including the entire list for `--exclude` or
 `--disable`. Use `--include-tests` to override `no-tests = true`.
@@ -151,7 +154,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ManuelMeindl92/pqshift@v0.3.0
+      - uses: ManuelMeindl92/pqshift@v0.4.0
         with:
           fail-on: critical      # optional; default "never"
           baseline: .pqshift-baseline.json   # optional; fail only on new findings
@@ -164,7 +167,7 @@ and the CBOM is attached as a build artifact.
 
 ```yaml
 - repo: https://github.com/ManuelMeindl92/pqshift
-  rev: v0.3.0
+  rev: v0.4.0
   hooks:
     - id: pqshift
 ```
