@@ -14,6 +14,8 @@ PRIORITY_LABELS = {
 
 DEADLINES = [
     ("2026", "EU coordinated PQC roadmap: all Member States start transition, inventory first"),
+    ("2027", "Windows drops public P-256 roots (23 Feb); Chrome and Edge reject TLS chains "
+             "with a P-256 CA (15 Mar)"),
     ("2030", "EU: high-risk use cases migrated; NIST IR 8547: RSA/ECC-112 deprecated"),
     ("2035", "NIST IR 8547: RSA, ECDSA, EdDSA, DH, ECDH disallowed entirely"),
 ]
@@ -32,7 +34,8 @@ def verdict(result: ScanResult) -> str:
     # insecurely", so they must not decide the verdict.
     vulnerable = [f for f in result.findings
                   if f.threat in (Threat.SHOR, Threat.CLASSICAL) and f.severity != Severity.INFO]
-    pqc = [f for f in result.findings if f.threat == Threat.NONE and f.rule_id == "PQS901"]
+    pqc = [f for f in result.findings
+           if f.threat == Threat.NONE and f.rule_id in ("PQS901", "PQS624")]
     if not vulnerable:
         if result.baselined:
             return (f"No new quantum-vulnerable cryptography since the baseline "

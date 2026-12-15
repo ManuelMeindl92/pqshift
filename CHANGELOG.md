@@ -2,6 +2,20 @@
 
 ## 0.4.0
 
+* **`pqshift tls` now answers the two questions admins ask first.**
+  * Does the server accept hybrid post-quantum key exchange? pqshift checks
+    `X25519MLKEM768`, `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` one by one with a
+    minimal TLS 1.3 ClientHello that lists a single group and no key share: a server
+    that supports the group has to answer with a HelloRetryRequest naming it. No
+    post-quantum crypto is needed on the client, so this works on any Python. Accepted
+    groups are reported as PQS624 (info). TLS 1.3 without any of them, or a server that
+    only speaks TLS 1.2, is PQS622 (high). When even classical groups get no clear
+    answer, pqshift reports nothing rather than guessing. Tested against OpenSSL 3.5
+    and Go 1.24 servers; their recorded answers are part of the test suite.
+  * Will browsers reject its chain in 2027? On Python 3.13+ pqshift reads the whole
+    chain the server sends and applies the P-256 rules below; on older versions it
+    reads the server certificate and the issuer's curve from its signature.
+* The regulatory timeline in reports includes the 2027 P-256 dates.
 * **P-256 CAs in certificate chains (PQS605, PQS606).** Windows stops trusting public
   roots with an ECDSA P-256 key on 23 February 2027, and from 15 March 2027 Chrome and Edge
   reject TLS certificate chains with a P-256 CA key anywhere in them. Leaf keys are not

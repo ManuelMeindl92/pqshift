@@ -18,7 +18,8 @@ Ideas are tracked as GitHub issues; this is the big picture. Contributions welco
 - [x] `--profile bsi`: BSI TR-02102 recommendations, RFC 10024 hybrid groups (0.4.0)
 
 ## Next: network
-- [ ] Detect whether a TLS server *offers* X25519MLKEM768 (raw ClientHello, no OpenSSL dependency)
+- [x] Detect which hybrid groups a TLS server accepts (raw ClientHello, no OpenSSL dependency) (0.4.0)
+- [ ] STARTTLS for SMTP and IMAP in `pqshift tls`
 - [ ] SSH endpoint check (`pqshift ssh host`) for KEX and host-key algorithms
 - [ ] Scan a list of hosts / a CIDR from a file
 

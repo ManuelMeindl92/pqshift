@@ -179,6 +179,13 @@ def _parse_block(label: str, der: bytes, display: str, line: int) -> List[Findin
 TRUST_BUNDLE_MIN = 10
 
 
+def issuers(certs: List[CertInfo]) -> List[Optional[CertInfo]]:
+    """The issuer of each certificate if it is in the same chain (fullchain.pem, or what
+    a server sends): then the issuer is judged directly."""
+    by_subject: Dict[str, CertInfo] = {c.subject_cn: c for c in certs if c.subject_cn}
+    return [None if c.self_signed else by_subject.get(c.issuer_cn) for c in certs]
+
+
 def _collapse_trust_bundle(findings: List[Finding], display: str) -> List[Finding]:
     """A file with many certificates and no private key is a CA trust store
     (certifi, ca-certificates). Report it once instead of once per root."""
@@ -214,10 +221,7 @@ def scan_keys(path: Path, display: str, text: str, raw: bytes) -> List[Finding]:
                     findings.extend(_parse_block(label, der, display, line))
             except (DERError, IndexError, ValueError):
                 continue  # unsupported or corrupt block: skip, never crash
-        # A chain file (fullchain.pem) holds the issuers too: judge them directly.
-        by_subject: Dict[str, CertInfo] = {c.subject_cn: c for c, _ in certs if c.subject_cn}
-        for cert, line in certs:
-            issuer = None if cert.self_signed else by_subject.get(cert.issuer_cn)
+        for (cert, line), issuer in zip(certs, issuers([c for c, _ in certs]), strict=True):
             findings.extend(_cert_findings(cert, display, line, issuer))
         findings.sort(key=lambda f: f.line)
         findings = _collapse_trust_bundle(findings, display)

@@ -564,6 +564,8 @@ EXTRA_RULES: Dict[str, Tuple[str, Severity, str]] = {
     "PQS622": ("TLS key exchange without post-quantum hybrid group", Severity.HIGH,
                "Enable X25519MLKEM768 (OpenSSL 3.5+, BoringSSL, Go 1.24+, rustls 0.23+)."),
     "PQS623": ("Weak TLS cipher suite enabled", Severity.HIGH, CIPHER_FIX),
+    "PQS624": ("Server offers hybrid post-quantum key exchange", Severity.INFO,
+               "No action needed. Clients that support the same group use it automatically."),
     "PQS631": ("SSH key exchange without post-quantum hybrid", Severity.HIGH,
                "Enable mlkem768x25519-sha256 / sntrup761x25519-sha512 (OpenSSH 9.0+)."),
     "PQS632": ("SSH host key / signature uses RSA-SHA1 (ssh-rsa)", Severity.HIGH,

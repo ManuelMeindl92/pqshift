@@ -66,7 +66,7 @@ from the scanned repo cannot inject terminal escapes or Markdown into reports. O
 | 🛡️ **Safe on untrusted repos** | Never runs code, reads only regular files inside the scanned folder, survives fuzzed and malformed input, and escapes file names and code before they reach a terminal or report |
 | 📜 **Certificates & keys** | PEM, DER, PKCS#8, OpenSSH, `authorized_keys`. Key type, size, curve, signature hash and expiry, parsed by a built-in ASN.1 reader. Flags P-256 CAs in chains, which Windows, Chrome and Edge reject from 2027 |
 | ⚙️ **TLS & SSH configs** | nginx, Apache, HAProxy, OpenSSL, sshd, plus TLS settings in Go/Node/Python/Java/.NET code. Flags legacy TLS, weak ciphers and *missing hybrid PQ key exchange* |
-| 🌐 **Live endpoints** | `pqshift tls example.com` checks the negotiated protocol and the server certificate |
+| 🌐 **Live endpoints** | `pqshift tls example.com` tells you which hybrid post-quantum groups a server accepts and whether browsers will reject its certificate chain in 2027 |
 | 📦 **Dependency inventory** | Crypto libraries in `requirements.txt`, `package.json`, `go.mod`, `Cargo.toml`, `pom.xml`, … and whether they support PQC |
 | 🧭 **Migration plan** | Findings grouped P1–P4 by risk, each with a concrete replacement and a reference |
 | 📤 **Standard outputs** | Text, JSON, **SARIF** (GitHub Code Scanning), **CycloneDX 1.6 CBOM**, Markdown |
@@ -150,6 +150,23 @@ the German BSI's [TR-02102](https://www.bsi.bund.de/dok/TR-02102):
 The profile changes only the recommendations. Findings, severities and baselines stay the
 same, and signature advice is unchanged.
 
+### Check a live server
+
+```bash
+pqshift tls example.com mail.example.com:465
+```
+
+For each server pqshift reports:
+
+* **Post-quantum key exchange.** Whether the server accepts `X25519MLKEM768`,
+  `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` in TLS 1.3. pqshift asks for each group
+  with a minimal handshake of its own, so it works with any Python and OpenSSL version.
+  Servers that only speak TLS 1.2 are reported too: they cannot do hybrid key exchange.
+* **The certificate chain.** P-256 CAs that Chrome and Edge reject from 15 March 2027, and
+  certificates that expire after the NIST deadlines. Python 3.13+ reads the whole chain the
+  server sends; older versions read the server certificate and tell the issuer's curve from
+  its signature.
+
 ### Baseline: only new findings
 
 Most codebases start with hundreds of findings that nobody can fix in one sprint. Record them
@@ -223,8 +240,8 @@ appliances. It gets you a credible inventory and plan in minutes.
   never executed. Precision improves with every rule contribution.
 * pqshift cannot tell why MD5 or SHA-1 is used. Checksums and cache keys are flagged like
   password hashing; mark them with `usedforsecurity=False` or `pqshift: ignore`.
-* `pqshift tls` cannot yet tell whether a server *offers* X25519MLKEM768: Python's `ssl`
-  module cannot send that ClientHello. This is on the [roadmap](docs/ROADMAP.md).
+* `pqshift tls` connects directly (no HTTP proxy) and speaks TLS from the first byte, so
+  STARTTLS ports (SMTP 25/587, IMAP 143) are not supported yet.
 * A clean scan means "no known patterns found", not "certified quantum-safe".
 
 ## Contributing

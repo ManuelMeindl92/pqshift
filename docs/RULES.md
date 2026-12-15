@@ -29,6 +29,7 @@ Generated from `src/pqshift/rules.py` by `scripts/gen_rules_doc.py`. Do not edit
 | [PQS621](#pqs621) | high | Legacy TLS protocol enabled (TLS 1.0/1.1, SSLv3) |
 | [PQS622](#pqs622) | high | TLS key exchange without post-quantum hybrid group |
 | [PQS623](#pqs623) | high | Weak TLS cipher suite enabled |
+| [PQS624](#pqs624) | info | Server offers hybrid post-quantum key exchange |
 | [PQS631](#pqs631) | high | SSH key exchange without post-quantum hybrid |
 | [PQS632](#pqs632) | high | SSH host key / signature uses RSA-SHA1 (ssh-rsa) |
 | [PQS701](#pqs701) | info | Crypto library dependency (inventory) |
@@ -279,6 +280,12 @@ Enable X25519MLKEM768 (OpenSSL 3.5+, BoringSSL, Go 1.24+, rustls 0.23+).
 **Weak TLS cipher suite enabled** · severity `high`
 
 Replace with AES-256-GCM or ChaCha20-Poly1305.
+
+## PQS624
+
+**Server offers hybrid post-quantum key exchange** · severity `info`
+
+No action needed. Clients that support the same group use it automatically.
 
 ## PQS631
 
