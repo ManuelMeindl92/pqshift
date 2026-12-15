@@ -99,6 +99,30 @@ Suppress a finding inline with a `pqshift: ignore` comment on the same line:
 digest = hashlib.md5(data).hexdigest()  # pqshift: ignore (cache key, not security)
 ```
 
+### Project defaults
+
+Commit `.pqshift.toml` in the directory you scan to share defaults:
+
+```toml
+[pqshift]
+exclude = ["docs/*", "legacy/*"]
+disable = ["PQS501"]
+fail-on = "critical"
+no-tests = true
+```
+
+`pqshift scan` looks in the current directory, `scan DIR` in `DIR`, and `scan FILE`
+beside the file. Multiple targets skip project settings so one project cannot set
+policy for another. Python 3.10 warns and skips the file; Python 3.11+ uses `tomllib`.
+
+CLI options replace individual settings, including the entire list for `--exclude` or
+`--disable`. Use `--include-tests` to override `no-tests = true`.
+
+In CI, a pull request can change `exclude`, `disable` or `fail-on` for its own scan
+because `.pqshift.toml` comes from the branch being scanned. Review changes to this
+file as carefully as changes to the CI workflow, or use `pqshift scan . --no-config`
+to ignore it.
+
 ### Baseline: only new findings
 
 Most codebases start with hundreds of findings that nobody can fix in one sprint. Record them
