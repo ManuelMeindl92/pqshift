@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Sequence
 
-from . import __version__
+from . import __version__, profiles
 from .models import Finding, ScanResult, Severity, Threat
 from .rules import CODE, CONFIG
 from .rust_tests import in_ranges, rust_test_ranges
@@ -95,6 +95,7 @@ class ScanOptions:
     include_tests: bool = True
     min_severity: Severity = Severity.INFO
     disabled_rules: Sequence[str] = field(default_factory=list)
+    profile: str = "default"  # "bsi": BSI TR-02102 recommendations (profiles.py)
 
 
 def _looks_like_config(path: Path) -> bool:
@@ -142,6 +143,8 @@ def scan_file(path: Path, display: str) -> List[Finding]:
 
 
 def scan(paths: Sequence[str], options: ScanOptions = ScanOptions()) -> ScanResult:
+    if options.profile not in profiles.PROFILES:
+        raise ValueError(f"unknown profile {options.profile!r}")
     start = time.monotonic()
     roots = list(paths) or ["."]
     result = ScanResult(targets=roots, tool_version=__version__)
@@ -172,5 +175,6 @@ def scan(paths: Sequence[str], options: ScanOptions = ScanOptions()) -> ScanResu
             seen.add(key)
             result.findings.append(f)
     result.symlinks_skipped = len(skipped_links)
+    profiles.apply(result, options.profile)
     result.duration_ms = int((time.monotonic() - start) * 1000)
     return result

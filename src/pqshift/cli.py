@@ -19,6 +19,8 @@ from typing import Optional, Sequence
 from . import __version__, baseline
 from .engine import ScanOptions, scan
 from .models import ScanResult, Severity
+from .profiles import PROFILES
+from .profiles import apply as apply_profile
 from .reporters import FORMATS, get_reporter
 from .rules import RULES_BY_ID, all_rule_ids, describe
 
@@ -35,6 +37,10 @@ def _common_output(p: argparse.ArgumentParser) -> None:
                    help="hide findings below SEVERITY (default: info)")
     p.add_argument("--disable", action="append", default=[], metavar="RULE",
                    help="disable a rule id, e.g. --disable PQS501 (repeatable)")
+    p.add_argument("--profile", choices=PROFILES, default=None,
+                   help="whose recommendations to give: default (NIST) or bsi "
+                        "(BSI TR-02102: hybrid only, SecP384r1MLKEM1024/SecP256r1MLKEM768 "
+                        "in TLS)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -128,6 +134,9 @@ def _scan_defaults(args: argparse.Namespace) -> dict:
             if key in ("exclude", "disable"):
                 if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                     raise ValueError(f"{key} must be an array of strings")
+            elif key == "profile":
+                if value not in PROFILES:
+                    raise ValueError(f"profile must be one of: {', '.join(PROFILES)}")
             elif key == "no-tests":
                 if not isinstance(value, bool):
                     raise ValueError("no-tests must be a boolean")
@@ -245,6 +254,10 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
             args.exclude = settings.get("exclude", [])
         if args.disable is None:
             args.disable = settings.get("disable", [])
+        if args.profile is None:
+            args.profile = settings.get("profile", "default")
+    if args.profile is None:
+        args.profile = "default"
 
     try:
         min_sev = Severity.parse(args.min_severity)
@@ -263,7 +276,8 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
                                               follow_symlinks=args.follow_symlinks,
                                               include_tests=not args.no_tests,
                                               min_severity=min_sev,
-                                              disabled_rules=[d.upper() for d in args.disable]))
+                                              disabled_rules=[d.upper() for d in args.disable],
+                                              profile=args.profile))
         if args.verbose:
             for err in result.errors:
                 print(f"pqshift: {err}", file=sys.stderr)
@@ -302,6 +316,7 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
             result.findings += [f for f in found
                                 if f.severity.rank >= min_sev.rank
                                 and f.rule_id not in [d.upper() for d in args.disable]]
+        apply_profile(result, args.profile)
         result.duration_ms = int((time.monotonic() - start) * 1000)
         if result.errors and not result.files_scanned:
             return EXIT_ERROR

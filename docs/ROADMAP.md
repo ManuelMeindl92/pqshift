@@ -13,6 +13,10 @@ Ideas are tracked as GitHub issues; this is the big picture. Contributions welco
 - [x] No hangs or crashes on hostile input: special files, huge lines, fuzzed keys (0.3.0)
 - [x] Reports safe from terminal, bidi and Markdown injection (0.3.0)
 
+## 0.4: settings and certificate deadlines
+- [x] P-256 CAs in certificate chains, ahead of the Chrome/Edge cutoff on 15 March 2027 (0.4.0)
+- [x] `--profile bsi`: BSI TR-02102 recommendations, RFC 10024 hybrid groups (0.4.0)
+
 ## Next: network
 - [ ] Detect whether a TLS server *offers* X25519MLKEM768 (raw ClientHello, no OpenSSL dependency)
 - [ ] SSH endpoint check (`pqshift ssh host`) for KEX and host-key algorithms
@@ -26,4 +30,4 @@ Ideas are tracked as GitHub issues; this is the big picture. Contributions welco
 
 ## Ongoing
 - [ ] More languages: Elixir, Dart, Scala-specific APIs, Lua
-- [ ] Mappings to BSI TR-02102, ANSSI and CNSA 2.0 recommendations per finding
+- [ ] More profiles: ANSSI and CNSA 2.0 (BSI TR-02102 done in 0.4.0)

@@ -31,6 +31,9 @@ pqshift scan .
 * **The deadlines are set.** NIST IR 8547 deprecates RSA/ECC in **2030** and disallows
   them in **2035**. The EU's coordinated roadmap asks organisations to *start* in **2026**
   and migrate high-risk systems by **2030**. CNSA 2.0 sets similar dates for US national security systems.
+* **The first browser deadline is 15 March 2027.** From then on Chrome and Edge reject TLS
+  certificate chains with an ECDSA P-256 CA key (leaf keys are fine). pqshift flags such
+  intermediates in your chain files.
 * **Step one is always an inventory.** You can't migrate what you can't find. Regulators
   increasingly ask for a *Cryptography Bill of Materials (CBOM)*, and pqshift produces one.
 
@@ -60,7 +63,7 @@ from the scanned repo cannot inject terminal escapes or Markdown into reports. O
 | 📉 **Baseline mode** | Accept today's findings once, then fail pull requests only on *new* quantum-vulnerable crypto |
 | 🧪 **Knows test code** | Test folders, fixtures, docs, demos, benchmarks, fuzzers and Rust `#[cfg(test)]` modules are capped at LOW, so production findings stand out |
 | 🛡️ **Safe on untrusted repos** | Never runs code, reads only regular files inside the scanned folder, survives fuzzed and malformed input, and escapes file names and code before they reach a terminal or report |
-| 📜 **Certificates & keys** | PEM, DER, PKCS#8, OpenSSH, `authorized_keys`. Key type, size, curve, signature hash and expiry, parsed by a built-in ASN.1 reader |
+| 📜 **Certificates & keys** | PEM, DER, PKCS#8, OpenSSH, `authorized_keys`. Key type, size, curve, signature hash and expiry, parsed by a built-in ASN.1 reader. Flags P-256 CAs in chains, which Chrome and Edge reject from 15 March 2027 |
 | ⚙️ **TLS & SSH configs** | nginx, Apache, HAProxy, OpenSSL, sshd, plus TLS settings in Go/Node/Python/Java/.NET code. Flags legacy TLS, weak ciphers and *missing hybrid PQ key exchange* |
 | 🌐 **Live endpoints** | `pqshift tls example.com` checks the negotiated protocol and the server certificate |
 | 📦 **Dependency inventory** | Crypto libraries in `requirements.txt`, `package.json`, `go.mod`, `Cargo.toml`, `pom.xml`, … and whether they support PQC |
@@ -86,6 +89,7 @@ pqshift scan . --no-tests --fail-on critical    # production code only
 pqshift scan . --write-baseline .pqshift-baseline.json   # accept today's findings
 pqshift scan . --baseline .pqshift-baseline.json         # report only new ones
 pqshift scan /etc/ssl/certs /etc/nginx --follow-symlinks   # a server's certs and configs
+pqshift scan . --profile bsi                    # recommendations per BSI TR-02102 (Germany)
 pqshift tls api.example.com mail.example.com:465
 pqshift rules            # list all rules
 pqshift rules PQS301     # explain one rule
@@ -109,6 +113,7 @@ exclude = ["docs/*", "legacy/*"]
 disable = ["PQS501"]
 fail-on = "critical"
 no-tests = true
+profile = "bsi"
 ```
 
 `scan DIR` uses `DIR/.pqshift.toml`. Otherwise pqshift uses the file in the current
@@ -125,6 +130,22 @@ In CI, a pull request can change `exclude`, `disable` or `fail-on` for its own s
 because `.pqshift.toml` comes from the branch being scanned. Review changes to this
 file as carefully as changes to the CI workflow, or use `pqshift scan . --no-config`
 to ignore it.
+
+### BSI profile (Germany)
+
+By default pqshift recommends what NIST and the big browsers use, for example
+`X25519MLKEM768` in TLS 1.3. `--profile bsi` (or `profile = "bsi"`) switches the advice to
+the German BSI's [TR-02102](https://www.bsi.bund.de/dok/TR-02102):
+
+* Post-quantum key exchange only as a hybrid with a classical scheme, with ML-KEM-768 or
+  ML-KEM-1024.
+* In TLS 1.3 the NIST-curve hybrid groups `SecP384r1MLKEM1024` and `SecP256r1MLKEM768`
+  from [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024), which the next TR-02102-2
+  will recommend; `X25519MLKEM768` is allowed in addition. For nginx or OpenSSL 3.5+ that
+  means `SecP384r1MLKEM1024:SecP256r1MLKEM768:X25519MLKEM768:P-384:P-256`.
+
+The profile changes only the recommendations. Findings, severities and baselines stay the
+same, and signature advice is unchanged.
 
 ### Baseline: only new findings
 
@@ -180,7 +201,8 @@ and the CBOM is attached as a build artifact.
 | **Already broken** (P1) | MD5, SHA-1, DES/3DES, RC4, ECB, TLS 1.0/1.1, `ssh-rsa`, RSA < 2048 | Insecure today, quantum or not |
 | **Signatures & keys** (P2) | RSA, ECDSA, EdDSA, DSA, JWT `RS256/ES256`, X.509 certificates | Forgery after a CRQC exists; long-lived roots and firmware first |
 | **Grover** (P3) | AES-128 | Reduced margin. Prefer AES-256 for long-term secrets |
-| **Already PQC** (info) | ML-KEM, ML-DSA, SLH-DSA, X25519MLKEM768, liboqs | Tracked so you can measure progress |
+| **Certificate chains** | Intermediate CA with an ECDSA P-256 key | Chrome and Edge reject such chains from 15 March 2027 |
+| **Already PQC** (info) | ML-KEM, ML-DSA, SLH-DSA, X25519MLKEM768, SecP256r1MLKEM768, liboqs | Tracked so you can measure progress |
 
 Full list with references: [docs/RULES.md](docs/RULES.md).
 
@@ -217,6 +239,11 @@ are a good place to start.
   [FIPS 204 (ML-DSA)](https://csrc.nist.gov/pubs/fips/204/final),
   [FIPS 205 (SLH-DSA)](https://csrc.nist.gov/pubs/fips/205/final)
 * NIST [IR 8547: Transition to Post-Quantum Cryptography Standards](https://csrc.nist.gov/pubs/ir/8547/ipd)
+* BSI [TR-02102 Cryptographic Mechanisms](https://www.bsi.bund.de/dok/TR-02102) and
+  IETF [RFC 10024: Post-Quantum Traditional Hybrid Key Agreement for TLS 1.3](https://www.rfc-editor.org/rfc/rfc10024)
+  (used by `--profile bsi`)
+* Google, [Keeping HTTPS connections safe in Chrome](https://blog.google/security/keeping-https-connections-safe-in-chrome/)
+  (P-256 CA distrust, 15 March 2027)
 * [CycloneDX Cryptography Bill of Materials](https://cyclonedx.org/capabilities/cbom/)
 * [Open Quantum Safe](https://openquantumsafe.org/)
 

@@ -2,6 +2,25 @@
 
 ## 0.4.0
 
+* **P-256 CAs in certificate chains (PQS605, PQS606).** From 15 March 2027 Chrome and Edge
+  reject TLS certificate chains with an ECDSA P-256 CA key, and Windows plans to drop
+  trust in public P-256 roots on 23 February 2027. pqshift now flags intermediate CA
+  certificates with a P-256 key that are still valid on 15 March 2027 (PQS605, high), and
+  certificates signed with `ecdsa-with-SHA256` whose issuer is not in the same file, which
+  usually means a P-256 issuing CA (PQS606, medium confidence). Leaf keys are not affected.
+  Self-signed roots are skipped, because in a repository or on a server they are almost
+  always private CAs, which the browser change leaves alone. Chain files such as
+  `fullchain.pem` are now read as a whole, so the issuer of each certificate is looked up.
+* **`--profile bsi`.** Recommendations per the German BSI's TR-02102 instead of the NIST
+  defaults: post-quantum key exchange only as a hybrid, ML-KEM-768 or ML-KEM-1024, and in
+  TLS 1.3 the RFC 10024 groups `SecP384r1MLKEM1024` and `SecP256r1MLKEM768`, with
+  `X25519MLKEM768` allowed in addition. Also `profile = "bsi"` in `.pqshift.toml`, which
+  the GitHub Action picks up. The profile changes advice only: findings, severities and
+  baselines stay the same. Reports name the profile.
+* The RFC 10024 groups (`SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, `X448MLKEM1024`) in code
+  now count as post-quantum in use (PQS901), e.g. Go's `tls.SecP384r1MLKEM1024`.
+* With `--follow-symlinks`, a link is judged by its first hop. Hash-named links in
+  `/etc/ssl/certs` that point to other links there are no longer reported twice.
 * **Project settings file.** Put `exclude`, `disable`, `fail-on` and `no-tests` under
   `[pqshift]` in `.pqshift.toml`, and every developer and CI run uses the same settings:
 

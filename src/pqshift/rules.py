@@ -521,6 +521,9 @@ RULES: List[Rule] = [
             r"\bSLH[-_]?DSA\b|\bSPHINCS\+?\b",
             r"\bKyber(?:512|768|1024)?\b|\bDilithium[235]?\b|\bFalcon[-_]?(?:512|1024)\b",
             r"\bX25519(?:MLKEM|Kyber)768\b|\bmlkem768x25519\b|\bsntrup761x25519\b",
+            # RFC 10024 hybrid groups on NIST curves (BSI TR-02102-2), X448 variant
+            r"\b(?:SecP|secp)(?:256r1(?:MLKEM|mlkem)768|384r1(?:MLKEM|mlkem)1024)\b"
+            r"|\bX448MLKEM1024\b",
             r"\bliboqs\b|\boqs\.(?:KeyEncapsulation|Signature)\b",
             # Go standard library: crypto/mlkem (Go 1.24+), crypto/mldsa
             r"\"crypto/ml(?:kem|dsa)\"|\bml(?:kem|dsa)\.[A-Z]\w*",

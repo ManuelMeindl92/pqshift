@@ -5,6 +5,7 @@ import sys
 from typing import List
 
 from ..models import ScanResult, Severity
+from ..profiles import PROFILE_NAMES
 from . import DEADLINES, PRIORITY_LABELS, plan, verdict
 
 COLORS = {
@@ -28,8 +29,9 @@ def render(result: ScanResult, color: bool = False) -> str:
         return f"{code}{s}{RESET}" if color else s
 
     out: List[str] = []
+    profile = "" if result.profile == "default" else f"  profile: {PROFILE_NAMES[result.profile]}"
     out.append(c(BOLD, f"pqshift {result.tool_version}") + f"  scanned {result.files_scanned} files"
-               f" in {result.duration_ms} ms")
+               f" in {result.duration_ms} ms" + profile)
     out.append("")
     findings = [f for f in result.sorted_findings() if f.severity != Severity.INFO]
     for f in findings:

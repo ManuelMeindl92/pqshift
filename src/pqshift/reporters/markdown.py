@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import List
 
 from ..models import ScanResult, Severity
+from ..profiles import PROFILE_NAMES
 from ..textutil import md_cell
 from ..urls import HOMEPAGE
 from . import DEADLINES, PRIORITY_LABELS, plan, verdict
@@ -26,6 +27,8 @@ def render(result: ScanResult, max_rows: int = 50) -> str:
         "",
         f"**Quantum readiness score: {score}/100** · {verdict(result)}",
         "",
+        *([f"Recommendations follow {PROFILE_NAMES[result.profile]}.", ""]
+          if result.profile != "default" else []),
         "| Critical | High | Medium | Low | Info | Files scanned |",
         "|---:|---:|---:|---:|---:|---:|",
         f"| {c['critical']} | {c['high']} | {c['medium']} | {c['low']} | {c['info']} "

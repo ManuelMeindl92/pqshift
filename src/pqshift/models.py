@@ -141,6 +141,7 @@ class ScanResult:
     errors: List[str] = field(default_factory=list)
     duration_ms: int = 0
     tool_version: str = ""
+    profile: str = "default"  # recommendation profile, see profiles.py
     baselined: int = 0  # findings hidden because they are in the baseline
     symlinks_skipped: int = 0  # links leaving the scanned tree (see --follow-symlinks)
 

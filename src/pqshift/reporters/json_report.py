@@ -8,7 +8,8 @@ from . import verdict
 
 def render(result: ScanResult) -> str:
     doc = {
-        "tool": {"name": "pqshift", "version": result.tool_version},
+        "tool": {"name": "pqshift", "version": result.tool_version,
+                 "profile": result.profile},
         "targets": result.targets,
         "files_scanned": result.files_scanned,
         "duration_ms": result.duration_ms,

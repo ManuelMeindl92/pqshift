@@ -58,6 +58,8 @@ def test_implicit_root_and_single_file(tmp_path, monkeypatch):
         '[pqshift]\nno-tests = "false"',
         "[pqshift]\nfail-on = 0",
         '[pqshift]\nfail-on = "oops"',
+        '[pqshift]\nprofile = "nist"',
+        "[pqshift]\nprofile = true",
         '[pqshift]\noutput = "not-allowed"',
     ],
 )
