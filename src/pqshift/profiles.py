@@ -53,6 +53,13 @@ def apply(result: ScanResult, profile: str) -> None:
     if profile == "default":
         return
     for f in result.findings:
+        if f.rule_id == "PQS624" and "SecP" not in f.algorithm:
+            # X25519MLKEM768 alone is allowed, but not what TR-02102-2 will recommend
+            f.message += (" BSI TR-02102-2 will recommend SecP384r1MLKEM1024 or "
+                          "SecP256r1MLKEM768; X25519MLKEM768 is allowed in addition.")
+            f.replacement = "Also enable SecP384r1MLKEM1024 and SecP256r1MLKEM768 (RFC 10024)"
+            f.references = [*f.references, BSI_TR_02102, RFC_10024]
+            continue
         replacement, remediation = BSI.get(f.rule_id, (None, None))
         changed = False
         if replacement and f.replacement:

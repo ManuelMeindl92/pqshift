@@ -142,6 +142,12 @@ class ScanResult:
     duration_ms: int = 0
     tool_version: str = ""
     profile: str = "default"  # recommendation profile, see profiles.py
+    hosts: List[dict] = field(default_factory=list)  # pqshift tls: one summary per endpoint
+
+    @property
+    def unit(self) -> str:
+        """What files_scanned counts: files for scan, endpoints for tls."""
+        return "host" if self.hosts else "file"
     baselined: int = 0  # findings hidden because they are in the baseline
     symlinks_skipped: int = 0  # links leaving the scanned tree (see --follow-symlinks)
 

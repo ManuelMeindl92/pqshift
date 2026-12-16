@@ -301,18 +301,19 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
                 print(f"pqshift: {exc}", file=sys.stderr)
                 return EXIT_ERROR
     else:
-        from .scanners.tls import scan_tls
+        from .scanners.tls import check_host
 
         start = time.monotonic()
         result = ScanResult(targets=args.targets, tool_version=__version__)
         for target in args.targets:
             try:
-                found = scan_tls(target, args.timeout)
+                found, summary = check_host(target, args.timeout)
             except (OSError, ValueError) as exc:
                 result.errors.append(f"{target}: {exc}")
                 print(f"pqshift: {target}: {exc}", file=sys.stderr)
                 continue
             result.files_scanned += 1
+            result.hosts.append(summary)
             result.findings += [f for f in found
                                 if f.severity.rank >= min_sev.rank
                                 and f.rule_id not in [d.upper() for d in args.disable]]
@@ -323,6 +324,8 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
 
     if not _emit(get_reporter(args.format)(result), args.output):
         return EXIT_ERROR
+    if args.command == "tls" and result.errors:
+        return EXIT_ERROR  # an unreachable host must not pass a CI check silently
     return _exit_code(result, args.fail_on)
 
 

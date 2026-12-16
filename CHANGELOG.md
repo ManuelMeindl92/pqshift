@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.4.1
+
+Fixes to `pqshift tls` after a test run against twelve local servers. Found, reported and
+patched by Michal Napiorkowski (IRONDOTS).
+
+* **No more false "not supported".** In 0.4.0 a probe that got no answer (timeout,
+  connection reset, silent close) counted as a rejection, so a flaky network or a rate
+  limiter could produce a wrong PQS622. Now a group counts as not supported only when the
+  server refuses it with an alert, twice, and accepts another group on the same address.
+  Anything else is reported as "could not check" and gives no PQS622.
+* **Servers that only offer P-384 or P-521.** The control handshake asked only for X25519
+  and P-256, so a TLS 1.3 server limited to `secp384r1` got no finding at all. The control
+  now offers X25519, P-256, P-384, P-521 and X448 in one ClientHello.
+* **One block per host at the top of the text report** with the TLS version, the answer for
+  each hybrid group (yes, no, could not check) and the chain with key types. Markdown
+  reports get an "Endpoints" section, JSON reports a `hosts` list. PQS624 now says the server
+  names the group in a HelloRetryRequest; a full handshake with it is not attempted.
+* **TLS inspection.** Reports from `pqshift tls` end with a note that a TLS-inspecting proxy
+  answers in place of the server; the README lists this with load balancers and dual
+  certificates under Limitations.
+* **Leaf expiry under a P-256 CA.** PQS605 now says when the server certificate expires: if
+  before 15 March 2027, the renewal must come from a P-384 or RSA CA; if after, the
+  certificate has to be replaced before the cutoff.
+* `--profile bsi`: when a server supports only `X25519MLKEM768`, PQS624 adds the TR-02102
+  recommendation to also enable `SecP384r1MLKEM1024` and `SecP256r1MLKEM768`.
+* IPv6 targets: `[::1]:443`, `[2001:db8::1]` and bare `::1` work.
+* An unreachable host now makes `pqshift tls` exit with code 2, also when other hosts in
+  the same run worked.
+* Reports say "checked N host(s)" and "in N host(s)" for `pqshift tls`, instead of files.
+
 ## 0.4.0
 
 * **`pqshift tls` now answers the two questions admins ask first.**

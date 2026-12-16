@@ -19,6 +19,7 @@ def render(result: ScanResult) -> str:
             "verdict": verdict(result),
             "baselined": result.baselined,
         },
+        **({"hosts": result.hosts} if result.hosts else {}),
         "findings": [f.to_dict() for f in result.sorted_findings()],
         "errors": result.errors,
     }

@@ -21,6 +21,28 @@ DEADLINES = [
 ]
 
 
+INSPECTION_NOTE = ("pqshift tls reports whoever answers the connection. Behind a "
+                   "TLS-inspecting proxy the chain and groups are the proxy's: check the issuer.")
+
+
+def host_lines(h: dict) -> List[str]:
+    """Two or three plain lines per endpoint for `pqshift tls` reports."""
+    version, groups = h.get("tls_version") or "unknown TLS version", h.get("hybrid_groups")
+    if version != "TLSv1.3":
+        kx = f"no hybrid key exchange possible ({version})"
+    elif groups is None:
+        kx = "hybrid key exchange: could not be checked"
+    else:
+        word = {True: "yes", False: "no", None: "could not check"}
+        kx = "hybrid key exchange: " + ", ".join(f"{g} {word[v]}" for g, v in groups.items())
+    lines = [f"{h['host']}  {version}", f"  {kx}"]
+    chain = h.get("chain") or []
+    if chain:
+        names = " <- ".join(f"{c['subject'] or 'unnamed'} ({c['key']})" for c in chain)
+        lines.append(f"  chain: {names}; top issued by {chain[-1]['issuer'] or 'unknown'}")
+    return lines
+
+
 def plan(result: ScanResult) -> OrderedDict[int, Dict[str, List[Finding]]]:
     """Group findings by priority, then by algorithm."""
     out: OrderedDict[int, Dict[str, List[Finding]]] = OrderedDict()

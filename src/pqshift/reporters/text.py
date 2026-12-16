@@ -6,7 +6,7 @@ from typing import List
 
 from ..models import ScanResult, Severity
 from ..profiles import PROFILE_NAMES
-from . import DEADLINES, PRIORITY_LABELS, plan, verdict
+from . import DEADLINES, INSPECTION_NOTE, PRIORITY_LABELS, host_lines, plan, verdict
 
 COLORS = {
     Severity.CRITICAL: "\033[1;31m",
@@ -30,9 +30,17 @@ def render(result: ScanResult, color: bool = False) -> str:
 
     out: List[str] = []
     profile = "" if result.profile == "default" else f"  profile: {PROFILE_NAMES[result.profile]}"
-    out.append(c(BOLD, f"pqshift {result.tool_version}") + f"  scanned {result.files_scanned} files"
+    what = (f"checked {result.files_scanned} host(s)" if result.unit == "host"
+            else f"scanned {result.files_scanned} files")
+    out.append(c(BOLD, f"pqshift {result.tool_version}") + f"  {what}"
                f" in {result.duration_ms} ms" + profile)
     out.append("")
+    for h in result.hosts:
+        out += host_lines(h)
+        for f in result.findings:
+            if f.file == h["host"] and f.rule_id == "PQS624" and f.replacement:
+                out.append(f"  -> {f.replacement}")
+        out.append("")
     findings = [f for f in result.sorted_findings() if f.severity != Severity.INFO]
     for f in findings:
         loc = f"{f.file}:{f.line}" if f.line else f.file
@@ -63,12 +71,15 @@ def render(result: ScanResult, color: bool = False) -> str:
         for alg, items in groups.items():
             files = len({f.file for f in items})
             repl = next((f.replacement for f in items if f.replacement), "")
-            line = f"     - {alg}: {len(items)} occurrence(s) in {files} file(s)"
+            line = f"     - {alg}: {len(items)} occurrence(s) in {files} {result.unit}(s)"
             out.append(line + (f"  -> {repl}" if repl else ""))
     out.append("")
     out.append(c(BOLD, "Regulatory timeline"))
     for year, text in DEADLINES:
         out.append(f"  {year}  {text}")
+    if result.hosts:
+        out.append("")
+        out.append(c(DIM, INSPECTION_NOTE))
     if result.errors:
         out.append("")
         n = len(result.errors)

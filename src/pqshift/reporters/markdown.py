@@ -8,7 +8,7 @@ from ..models import ScanResult, Severity
 from ..profiles import PROFILE_NAMES
 from ..textutil import md_cell
 from ..urls import HOMEPAGE
-from . import DEADLINES, PRIORITY_LABELS, plan, verdict
+from . import DEADLINES, INSPECTION_NOTE, PRIORITY_LABELS, host_lines, plan, verdict
 
 ICON = {
     Severity.CRITICAL: "🔴",
@@ -29,7 +29,8 @@ def render(result: ScanResult, max_rows: int = 50) -> str:
         "",
         *([f"Recommendations follow {PROFILE_NAMES[result.profile]}.", ""]
           if result.profile != "default" else []),
-        "| Critical | High | Medium | Low | Info | Files scanned |",
+        "| Critical | High | Medium | Low | Info | "
+        + ("Hosts checked |" if result.unit == "host" else "Files scanned |"),
         "|---:|---:|---:|---:|---:|---:|",
         f"| {c['critical']} | {c['high']} | {c['medium']} | {c['low']} | {c['info']} "
         f"| {result.files_scanned} |",
@@ -38,6 +39,13 @@ def render(result: ScanResult, max_rows: int = 50) -> str:
     if result.baselined:
         out += [f"_{result.baselined} known finding(s) hidden by the baseline; "
                 "only new findings are counted._", ""]
+    if result.hosts:
+        out += ["### Endpoints", ""]
+        for h in result.hosts:
+            first, *rest = host_lines(h)
+            out.append(f"- **{md_cell(first)}**")
+            out += [f"  - {md_cell(line.strip())}" for line in rest]
+        out += ["", f"_{INSPECTION_NOTE}_", ""]
     out += [
         "### Migration plan",
         "",
@@ -49,7 +57,8 @@ def render(result: ScanResult, max_rows: int = 50) -> str:
             repl = next((f.replacement for f in items if f.replacement), "")
             files = len({f.file for f in items})
             tail = f" → {repl}" if repl else ""
-            out.append(f"- {md_cell(alg)}: {len(items)} occurrence(s) in {files} file(s){tail}")
+            out.append(f"- {md_cell(alg)}: {len(items)} occurrence(s) in {files} "
+                       f"{result.unit}(s){tail}")
         out.append("")
     rows = [f for f in result.sorted_findings() if f.severity != Severity.INFO]
     if rows:

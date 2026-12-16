@@ -12,13 +12,18 @@ import ipaddress
 import os
 import socket
 import struct
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple, Union
 
 X25519MLKEM768 = 0x11EC
 SECP256R1MLKEM768 = 0x11EB
 SECP384R1MLKEM1024 = 0x11ED
 X25519 = 0x001D
 SECP256R1 = 0x0017
+SECP384R1 = 0x0018
+SECP521R1 = 0x0019
+X448 = 0x001E
+# One control ClientHello lists them all: any HelloRetryRequest shows that the probe works.
+CLASSICAL = (X25519, SECP256R1, SECP384R1, SECP521R1, X448)
 
 PQ_GROUPS: Dict[int, str] = {
     X25519MLKEM768: "X25519MLKEM768",
@@ -46,7 +51,11 @@ def _ext(kind: int, body: bytes) -> bytes:
     return struct.pack(">H", kind) + _vec16(body)
 
 
-def client_hello(host: str, group: int) -> bytes:
+def _groups(group: Union[int, Tuple[int, ...]]) -> Tuple[int, ...]:
+    return (group,) if isinstance(group, int) else tuple(group)
+
+
+def client_hello(host: str, group: Union[int, Tuple[int, ...]]) -> bytes:
     exts = b""
     try:
         ipaddress.ip_address(host)
@@ -57,7 +66,7 @@ def client_hello(host: str, group: int) -> bytes:
             name = b""
         if name:
             exts += _ext(0x0000, _vec16(b"\x00" + _vec16(name)))  # server_name
-    exts += _ext(0x000A, _vec16(struct.pack(">H", group)))  # supported_groups: just one
+    exts += _ext(0x000A, _vec16(b"".join(struct.pack(">H", g) for g in _groups(group))))
     exts += _ext(0x000D, _vec16(b"".join(struct.pack(">H", s) for s in SIG_ALGS)))
     exts += _ext(0x002B, _vec8(b"\x03\x04"))  # supported_versions: TLS 1.3 only
     exts += _ext(0x002D, _vec8(b"\x01"))  # psk_key_exchange_modes: psk_dhe_ke
@@ -68,10 +77,10 @@ def client_hello(host: str, group: int) -> bytes:
     return b"\x16\x03\x01" + _vec16(handshake)
 
 
-def classify(data: bytes, group: int) -> str:
+def classify(data: bytes, group: Union[int, Tuple[int, ...]]) -> str:
     """Interpret the server's first records."""
     if len(data) < 5:
-        return REJECTED if not data else UNKNOWN  # closed without a word: not supported
+        return UNKNOWN  # silence, timeout or reset: no evidence either way
     kind = data[0]
     if kind == 0x15:  # alert, e.g. handshake_failure
         return REJECTED
@@ -89,7 +98,7 @@ def classify(data: bytes, group: int) -> str:
         return UNKNOWN
 
 
-def _classify_server_hello(msg: bytes, group: int) -> str:
+def _classify_server_hello(msg: bytes, group: Union[int, Tuple[int, ...]]) -> str:
     if msg[0] != 0x02:
         return UNKNOWN
     body = msg[4:4 + int.from_bytes(msg[1:4], "big")]
@@ -108,7 +117,8 @@ def _classify_server_hello(msg: bytes, group: int) -> str:
         pos += 4 + size
     if exts.get(0x002B) != b"\x03\x04":
         return NO_TLS13
-    if random == HRR_RANDOM and exts.get(0x0033, b"")[:2] == struct.pack(">H", group):
+    named = exts.get(0x0033, b"")[:2]
+    if random == HRR_RANDOM and any(named == struct.pack(">H", g) for g in _groups(group)):
         return ACCEPTED
     return UNKNOWN
 
@@ -130,7 +140,8 @@ def _read(sock: socket.socket) -> bytes:
     return data
 
 
-def probe(host: str, port: int, group: int, timeout: float = 8.0) -> str:
+def probe(host: str, port: int, group: Union[int, Tuple[int, ...]],
+          timeout: float = 8.0) -> str:
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock:
             sock.sendall(client_hello(host, group))
@@ -139,14 +150,34 @@ def probe(host: str, port: int, group: int, timeout: float = 8.0) -> str:
         return UNKNOWN
 
 
-def offered_groups(host: str, port: int, timeout: float = 8.0) -> Optional[Dict[str, bool]]:
-    """Map each post-quantum group to whether the server accepts it, or None when the
-    probe cannot tell (no TLS 1.3, or the server answers even classical groups oddly)."""
-    answers = {name: probe(host, port, code, timeout) for code, name in PQ_GROUPS.items()}
-    if any(a == ACCEPTED for a in answers.values()):
-        return {name: a == ACCEPTED for name, a in answers.items()}
-    # Nothing accepted. That only means "not offered" if the same probe works for a
-    # classical group the server must support (RFC 8446 makes secp256r1 mandatory).
-    if any(probe(host, port, g, timeout) == ACCEPTED for g in (X25519, SECP256R1)):
-        return {name: False for name in answers}
-    return None
+def offered_groups(host: str, port: int,
+                   timeout: float = 8.0) -> Optional[Dict[str, Optional[bool]]]:
+    """Map each post-quantum group to True (accepted), False (rejected) or None (the
+    probe cannot tell). Returns None when nothing can be said at all.
+
+    A "no" needs three things: the server refused with an alert, it refused again when
+    asked a second time, and the probe demonstrably works with this server (another
+    group was accepted, or a classical ClientHello sent *afterwards* got its
+    HelloRetryRequest). Timeouts, resets and silent closes never count as a "no": a rate
+    limiter or a busy load balancer produces exactly those.
+    """
+    result: Dict[str, Optional[bool]] = {}
+    refused = []
+    for code, name in PQ_GROUPS.items():
+        answer = probe(host, port, code, timeout)
+        if answer != ACCEPTED:
+            answer = probe(host, port, code, timeout)  # ask again before believing it
+        if answer == ACCEPTED:
+            result[name] = True
+        else:
+            result[name] = None
+            if answer == REJECTED:
+                refused.append(name)
+    # An accepted group already shows that the probe works with this server.
+    if refused and (any(result.values())
+                    or probe(host, port, CLASSICAL, timeout) == ACCEPTED):
+        for name in refused:
+            result[name] = False
+    if all(v is None for v in result.values()):
+        return None
+    return result

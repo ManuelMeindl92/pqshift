@@ -179,6 +179,25 @@ def _parse_block(label: str, der: bytes, display: str, line: int) -> List[Findin
 TRUST_BUNDLE_MIN = 10
 
 
+def note_leaf_expiry(findings: List[Finding], leaf: CertInfo) -> None:
+    """A P-256 intermediate means different things for the server certificate under it:
+    valid past the cutoff, it has to be replaced now; expiring before, the renewal has to
+    come from another CA."""
+    if leaf.ca or not leaf.not_after:
+        return
+    name, day = leaf.subject_cn or "unnamed", leaf.not_after.date().isoformat()
+    if leaf.not_after < P256_DISTRUST:
+        note = (f" The server certificate '{name}' expires on {day}, before the cutoff: make "
+                "sure its renewal comes from a CA with a P-384 or RSA key.")
+    else:
+        note = (f" The server certificate '{name}' is valid until {day}, past the cutoff: "
+                "replace it before 15 March 2027.")
+    for f in findings:
+        if f.rule_id == "PQS605" and f.algorithm == "ECDSA P-256 (CA key)":
+            f.message += note
+            f.details["leaf_not_after"] = day
+
+
 def issuers(certs: List[CertInfo]) -> List[Optional[CertInfo]]:
     """The issuer of each certificate if it is in the same chain (fullchain.pem, or what
     a server sends): then the issuer is judged directly."""
@@ -221,8 +240,12 @@ def scan_keys(path: Path, display: str, text: str, raw: bytes) -> List[Finding]:
                     findings.extend(_parse_block(label, der, display, line))
             except (DERError, IndexError, ValueError):
                 continue  # unsupported or corrupt block: skip, never crash
+        chain_findings: List[Finding] = []
         for (cert, line), issuer in zip(certs, issuers([c for c, _ in certs]), strict=True):
-            findings.extend(_cert_findings(cert, display, line, issuer))
+            chain_findings.extend(_cert_findings(cert, display, line, issuer))
+        if certs:
+            note_leaf_expiry(chain_findings, certs[0][0])
+        findings.extend(chain_findings)
         findings.sort(key=lambda f: f.line)
         findings = _collapse_trust_bundle(findings, display)
     if text:

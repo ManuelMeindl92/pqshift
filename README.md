@@ -158,14 +158,31 @@ pqshift tls example.com mail.example.com:465
 
 For each server pqshift reports:
 
-* **Post-quantum key exchange.** Whether the server accepts `X25519MLKEM768`,
+* **Post-quantum key exchange.** Whether the server supports `X25519MLKEM768`,
   `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` in TLS 1.3. pqshift asks for each group
   with a minimal handshake of its own, so it works with any Python and OpenSSL version.
-  Servers that only speak TLS 1.2 are reported too: they cannot do hybrid key exchange.
+  "Supported" means the server names the group in a HelloRetryRequest; a full handshake
+  with that group is not attempted. Cloudflare measured that about 0.3% of servers send a
+  HelloRetryRequest but then fail the second handshake
+  ([IETF TLS list, June 2024](https://mailarchive.ietf.org/arch/msg/tls/0R4OC6FrsdCoGzf_UErTmvGjVKE/)).
+  A group counts as "not supported" only when the server refuses it with an alert twice
+  and accepts another group on the same address; a timeout or a dropped connection is
+  reported as "could not check". Servers that only speak TLS 1.2 are reported too: they
+  cannot do hybrid key exchange.
 * **The certificate chain.** P-256 CAs that Chrome and Edge reject from 15 March 2027, and
   certificates that expire after the NIST deadlines. Python 3.13+ reads the whole chain the
   server sends; older versions read the server certificate and tell the issuer's curve from
   its signature.
+
+The text report starts with one block per host:
+
+```
+example.com:443  TLSv1.3
+  hybrid key exchange: X25519MLKEM768 yes, SecP256r1MLKEM768 no, SecP384r1MLKEM1024 no
+  chain: example.com (EC P-256) <- Example CA E1 (EC P-384); top issued by Example Root X2
+```
+
+An unreachable host makes the run exit with code 2.
 
 ### Baseline: only new findings
 
@@ -195,7 +212,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ManuelMeindl92/pqshift@v0.4.0
+      - uses: ManuelMeindl92/pqshift@v0.4.1
         with:
           fail-on: critical      # optional; default "never"
           baseline: .pqshift-baseline.json   # optional; fail only on new findings
@@ -208,7 +225,7 @@ and the CBOM is attached as a build artifact.
 
 ```yaml
 - repo: https://github.com/ManuelMeindl92/pqshift
-  rev: v0.4.0
+  rev: v0.4.1
   hooks:
     - id: pqshift
 ```
@@ -242,6 +259,12 @@ appliances. It gets you a credible inventory and plan in minutes.
   password hashing; mark them with `usedforsecurity=False` or `pqshift: ignore`.
 * `pqshift tls` connects directly (no HTTP proxy) and speaks TLS from the first byte, so
   STARTTLS ports (SMTP 25/587, IMAP 143) are not supported yet.
+* `pqshift tls` reports whoever answers the connection. Behind a TLS-inspecting proxy (common
+  in company networks) you see the proxy's chain and groups; check the issuer, or run the
+  check from a network without inspection. Behind a load balancer each connection can reach
+  a different backend, so a mixed setup can give different answers between runs. A server
+  with both an RSA and an ECDSA certificate is checked only for the chain it sends to
+  pqshift.
 * A clean scan means "no known patterns found", not "certified quantum-safe".
 
 ## Contributing
